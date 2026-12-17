@@ -46,5 +46,5 @@ build.command
 src/Properties/launchSettings.json
 *.lscache
 
-# Native server artifacts embedded by the Remote SSH workflow
+# Local Remote SSH server builds and checksum manifests
 /servers/

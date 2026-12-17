@@ -1,5 +1,6 @@
 """Isolated loopback sshd. Run as a normal user with an absolute Native AOT server path."""
 import getpass
+import hashlib
 import os
 import platform
 from pathlib import Path
@@ -19,6 +20,9 @@ with tempfile.TemporaryDirectory() as folder:
     incompatible = base / "incompatible" / rid / "sourcegit-server"
     incompatible.parent.mkdir(parents=True)
     incompatible.write_text("#!/bin/sh\necho 'GLIBC_2.34 not found' >&2\nexit 1\n")
+    for binary in (server, incompatible):
+        digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+        (binary.parent / "SHA256SUMS").write_text(f"{digest}  sourcegit-server\n")
     repo = base / "remote repo 测试 '$"
     repo.mkdir()
     for name in ("host", "client"):

@@ -23,6 +23,12 @@ namespace SourceGit
         [STAThread]
         public static void Main(string[] args)
         {
+            if (RemoteClient.SshPassword.TryRespond(args, out var exitCode))
+            {
+                Environment.ExitCode = exitCode;
+                return;
+            }
+
             Native.OS.SetupBasicDirectories();
 
             AppDomain.CurrentDomain.UnhandledException += (_, e) =>

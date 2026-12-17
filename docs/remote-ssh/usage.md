@@ -4,15 +4,24 @@
 
 ## 连接
 
-1. 在桌面终端用 `ssh dev-box` 登录，核验服务器指纹，确保密钥或本机代理支持非交互认证。用户、端口、密钥文件、跳板机按需写入本机 `~/.ssh/config`。只使用本人信任的 SSH 配置。
-2. 确认 Linux 主机具有 glibc 2.31 或更高版本、Git 2.25.1 或更高版本、sh、uname、sha256sum、mktemp 和可执行的主目录。服务端在 Ubuntu 20.04 的系统 Git 上测试。登录脚本不得向非交互标准输出写入欢迎语。
-3. 在 SourceGit 新建标签页，点左上角 **SSH**。填写别名或 `user@host` 和远端 Git 工作树的真实绝对根路径。示例为 `dev-box` 和 `/home/me/project`。只连接可信主机、可信仓库。即使查看状态，Git 也可能执行仓库指定的过滤器。
-4. 使用本分支工作流的包时，首次勾选允许安装。客户端匹配 x86_64 或 aarch64，在 SSH 通道中传输内嵌程序到 `~/.sourcegit-server/bin/<sha256>/sourcegit-server`，核对摘要再启动。已经有匹配程序时可以取消勾选。校验使用本地二进制摘要，信任基础是客户端安装包和已核验的主机密钥。服务端使用登录用户权限，不监听端口，不注册系统服务，不需要 SFTP 或单独安装 .NET。
-5. 默认以只读模式打开。要修改仓库，连接前启用写入。需要 fetch、pull、push 时另外启用网络操作，使用远端已有凭据。默认关闭本机代理转发，Git 上游要求交互认证时请在服务器上完成配置。
+1. 在本机终端使用同一个 SSH 别名或 `user@host` 登录一次，核验主机指纹。可以在 `~/.ssh/config` 配置用户、端口、密钥和跳板机。只使用可信的本机配置。
+2. 新建标签页，点击 **SSH**，填写 SSH 主机和远端 Git 工作树的真实绝对根路径，例如 `dev-box` 和 `/home/me/project`。端口留空时使用 SSH 配置。SSH 密码留空时使用密钥或本机代理。输入登录密码时使用 OpenSSH 的 password 认证，不支持验证码和多轮键盘交互。
+3. 点击 **检测环境**。远端已有匹配的服务端时可以直接连接，否则在本机下载与客户端同一构建的服务端。勾选允许安装，点击 **选择本地服务端**，选中下载的二进制文件后再连接。也可以直接点击 **连接**，缺少匹配版本时会提示选择文件。
+4. **记住连接** 会在成功打开仓库后保存主机、端口和仓库路径。下次可从列表中选择。勾选 **在系统钥匙串中记住密码** 后，密码只保存到 macOS 钥匙串、Linux Secret Service（需要 `secret-tool`）或 Windows 凭据管理器。没有可用的系统钥匙串时仍可手动输入密码。选择记录后可以单独忘记密码，也可以忘记整条连接。SSH 别名指向的用户、主机或端口变更时，需要核实并重新输入密码。
+5. 保存的连接默认只读。修改仓库前启用写入。fetch、pull、push 还需另行启用网络操作，使用服务器端已有凭据。默认关闭本机代理转发。只连接可信主机和仓库，查看状态时 Git 也可能执行仓库配置的过滤器。
 
-## 升级与排查
+## 服务端选择与升级
 
-从 `v2026.25-ssh.1` 升级时，退出旧版并打开新客户端，勾选 **允许按需安装或更新服务端** 后重连。新旧服务端按摘要存放在不同目录，旧版不会自动删除。更新服务端无需开启仓库写入或推拉权限。
+桌面安装包只包含匹配服务端的 SHA-256 校验信息。按**远端服务器**的架构选择文件，Mac 的 CPU 型号不影响选择。
+
+| 远端平台 | 最低 glibc | 独立文件 |
+| --- | --- | --- |
+| Linux x86_64（amd64） | 2.31 | `sourcegit-server.linux-x64.glibc2.31` |
+| Linux aarch64（arm64） | 2.31 | `sourcegit-server.linux-arm64.glibc2.31` |
+
+[下载页面](https://github.com/jiangzhimingx/sourcegit/releases)提供已发布版本。使用 Actions 构建时，从同一次工作流的 `linux-x64` 或 `linux-arm64` 产物解压出表中的文件。客户端在本机核验文件，经 SSH 上传到 `~/.sourcegit-server/bin/<sha256>/sourcegit-server`，在远端再次核验后启动。远端无需访问 GitHub，无需 SFTP 或 .NET。升级客户端后，如果检测到匹配文件，会继续使用它。其他版本的文件会保留。更新服务端无需开启仓库写入或推拉权限。
+
+远端需要 Git 2.25.1 或更新版本、sh、uname、getconf、sha256sum、mktemp 和可执行的主目录。登录脚本不得向非交互标准输出写入欢迎语。暂不提供 musl 或较旧 glibc 的构建。服务端以登录用户的身份运行，不监听端口，不注册系统服务。
 
 如果旧版在 Ubuntu 20.04 上连接后立即提示 `A task was canceled.`，可能是旧服务端依赖更高版本的 glibc。请升级至 `v2026.25-ssh.2` 或更新版本，无需替换系统 glibc。新版会显示服务端启动时的错误信息。可在远端执行 `getconf GNU_LIBC_VERSION` 和 `git --version` 核对环境。
 
@@ -21,17 +30,18 @@
 - 在 **提交历史** 点击单次提交查看相对首个父提交的差异。用 Ctrl 或 ⌘ 点两个提交可比较两个快照，支持跨分支及交换方向。中间提交保留到终点的变更也会出现。也可以右键一个提交设置对比起点，然后在另一条提交上右键选择对比。搜索按提交消息过滤，每页最多 200 条。
 - **工作区** 对暂存区和未暂存内容分别列出。点文件查看补丁，普通修改支持整文件或单个区块暂存和反暂存。支持提交、amend、查看工作区文件的 blame。文件事件触发刷新，F5 可手动校准。
 - 底部 Git 操作栏支持创建和切换本地分支、创建标签、合并、变基、拣选、还原、储藏、恢复储藏。操作前检查主机、仓库和预览。stash 默认保留未跟踪文件。pull 只快进，push 和 pull 使用当前分支同名的远端分支，无强推。冲突请在服务器编辑器处理后暂存，按 Git 当前状态继续、跳过或中止。
-- 写操作带确认票据，有效期两分钟。执行前再次核对状态，多个 SourceGit 会话按 Git 公共目录互斥。外部 Git 或编辑器没有使用这把锁，请避免同时修改。断线时在原标签页重新连接同一仓库，核对操作编号和实际状态。未证实结果时不会自动重试。关闭标签页后不保存连接信息和未提交的草稿。
-- 不支持裸仓库、交互式认证与编辑器、完整冲突编辑、逐行暂存、子模块管理、LFS 管理及本地外部工具。此版本只显示 UTF-8 文本，单个 RPC 帧上限 4 MiB。二进制只有 Git 的摘要，超限查询需缩小范围。
+- 写操作带确认票据，有效期两分钟。执行前再次核对状态，多个 SourceGit 会话按 Git 公共目录互斥。外部 Git 或编辑器没有使用这把锁，请避免同时修改。断线时在原标签页重新连接同一仓库，核对操作编号和实际状态。未证实结果时不会自动重试。关闭标签页后会丢弃未提交的草稿。
+- 不支持裸仓库、上游 Git 的交互式认证与编辑器、完整冲突编辑、逐行暂存、子模块管理、LFS 管理及本地外部工具。此版本只显示 UTF-8 文本，单个 RPC 帧上限 4 MiB。二进制只有 Git 的摘要，超限查询需缩小范围。
 
 ## 构建和测试
 
-在仓库根目录运行下列命令。用 Linux x64 为例，ARM64 在对应架构上将 `linux-x64` 换为 `linux-arm64`。Native AOT 会链接构建环境的 glibc。要兼容 Ubuntu 20.04，请按 `.github/workflows/remote-ssh.yml` 在 Ubuntu 20.04 容器内发布并测试服务端。桌面构建会自动嵌入存在于 `servers` 下的对应文件。没有内嵌程序的开发构建仅支持用户手动预装的 `~/.sourcegit-server/sourcegit-server`。
+在仓库根目录运行下列命令。用 Linux x64 为例，ARM64 在对应架构上将 `linux-x64` 换为 `linux-arm64`。Native AOT 会链接构建环境的 glibc。要兼容 Ubuntu 20.04，请按 `.github/workflows/remote-ssh.yml` 在 Ubuntu 20.04 容器内发布并测试服务端。桌面端仅嵌入 `servers/<runtime>/SHA256SUMS`。没有校验信息的开发构建仅支持用户手动预装的 `~/.sourcegit-server/sourcegit-server`。
 
 ```sh
 dotnet publish SourceGit.Server/SourceGit.Server.csproj -c Release -r linux-x64 -p:PublishAot=true -o out
 mkdir -p servers/linux-x64
-cp out/SourceGit.Server servers/linux-x64/sourcegit-server
+cp out/SourceGit.Server servers/linux-x64/sourcegit-server.linux-x64.glibc2.31
+(cd servers/linux-x64 && sha256sum sourcegit-server.linux-x64.glibc2.31 > SHA256SUMS)
 dotnet build SourceGit.slnx
 python3 tests/RemoteSSH/test_server.py "$PWD/out/SourceGit.Server"
 dotnet restore tests/RemoteSSH/Smoke.csproj
@@ -47,3 +57,5 @@ python3 tests/RemoteSSH/ssh_smoke.py "$PWD/out/SourceGit.Server" "$PWD/out/scree
 ```
 
 上述 SSH 测试需要 Linux 上的 OpenSSH 客户端和 sshd，以普通用户运行。它只绑定回环地址，在临时目录里生成单次测试用的主机和客户密钥、已知主机和独立仓库。
+
+在安装 Docker 的 Linux 开发机上，构建上述桌面测试程序后，可运行 `bash tests/RemoteSSH.Desktop/password_smoke.sh "$PWD/out/SourceGit.Server"`。它会在无外部网络的临时容器中使用随机密码和独立系统钥匙串，验证手动安装、重启后复用、切换目标及忘记密码。

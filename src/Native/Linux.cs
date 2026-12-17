@@ -272,7 +272,8 @@ namespace SourceGit.Native
                 if (proc == null)
                     throw new Exception($"Failed to start credential helper: {_toolPath}");
 
-                proc.StandardInput.WriteLine(password);
+                // secret-tool reads non-terminal input through EOF, including any trailing newline.
+                proc.StandardInput.Write(password);
                 proc.StandardInput.Close();
 
                 var err = proc.StandardError.ReadToEnd();

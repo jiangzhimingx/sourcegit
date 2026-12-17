@@ -468,6 +468,8 @@ namespace SourceGit.ViewModels
             set;
         } = [];
 
+        public AvaloniaList<Models.SshConnection> SSHConnections { get; set; } = [];
+
         public AvaloniaList<AI.Service> OpenAIServices
         {
             get;

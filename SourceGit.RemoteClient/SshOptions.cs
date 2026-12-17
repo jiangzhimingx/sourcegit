@@ -6,12 +6,16 @@ namespace SourceGit.RemoteClient;
 
 public sealed record SshOptions(string Host, bool Install = false, string ServerDirectory = null)
 {
-    internal Process Start(string script)
+    public int? Port { get; init; }
+    public string ServerFile { get; init; }
+    public SshPassword Password { get; init; }
+
+    private Process Start(string script)
     {
         var parts = Host?.Split('@');
-        if (parts == null || parts.Length > 2 || Host.Length > 320 ||
+        if (parts == null || parts.Length > 2 || Host.Length > 320 || Port is <= 0 or > 65535 ||
             parts.Any(x => x.Length == 0 || x[0] == '-' || x.Any(c => !char.IsAsciiLetterOrDigit(c) && !"._:-".Contains(c))))
-            throw new RepositoryException("Enter a trusted SSH alias or user@host. Set the port and key in your SSH config.");
+            throw new RepositoryException("Enter a trusted SSH alias or user@host. Check the port and SSH configuration.");
 
         var start = new ProcessStartInfo("ssh")
         {
@@ -21,10 +25,26 @@ public sealed record SshOptions(string Host, bool Install = false, string Server
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
-        foreach (var arg in new[] { "-T", "-a", "-x", "-oBatchMode=yes", "-oClearAllForwardings=yes",
+        foreach (var arg in new[] { "-T", "-a", "-x", "-oClearAllForwardings=yes",
             "-oControlPath=none", "-oPermitLocalCommand=no", "-oStrictHostKeyChecking=yes", "-oConnectTimeout=15",
-            "-oServerAliveInterval=15", "-oServerAliveCountMax=3", "--", Host, "sh -c '" + script + "'" })
+            "-oServerAliveInterval=15", "-oServerAliveCountMax=3" })
             start.ArgumentList.Add(arg);
+        if (script == null || Password == null)
+        {
+            start.ArgumentList.Add("-oBatchMode=yes");
+            if (Port.HasValue)
+                start.ArgumentList.Add($"-p{Port.Value}");
+        }
+        else
+        {
+            Password.Configure(start);
+        }
+        if (script == null)
+            start.ArgumentList.Add("-G");
+        start.ArgumentList.Add("--");
+        start.ArgumentList.Add(Host);
+        if (script != null)
+            start.ArgumentList.Add("sh -c '" + script + "'");
         return Process.Start(start) ?? throw new IOException("Failed to start OpenSSH.");
     }
 
@@ -74,40 +94,70 @@ public sealed record SshOptions(string Host, bool Install = false, string Server
         }
     }
 
-    // Only fixed scripts and a locally computed hex digest reach the remote shell.
+    public async Task<SshTarget> ResolveTargetAsync(CancellationToken ct)
+    {
+        // Resolve aliases locally before accessing the system keychain.
+        var config = (await RunAsync(null, null, ct).ConfigureAwait(false)).Split('\n');
+        string Get(string key) => config.FirstOrDefault(line => line.StartsWith(key + " ", StringComparison.Ordinal))?[(key.Length + 1)..].Trim();
+        var user = Get("user");
+        var name = Get("hostname");
+        if (string.IsNullOrEmpty(user) || string.IsNullOrEmpty(name) || !int.TryParse(Get("port"), out var port) ||
+            port is <= 0 or > 65535 || user.Any(char.IsControl) || name.Any(char.IsControl))
+            throw new RepositoryException("Cannot resolve the SSH username, host and port.");
+        return new(user, name, port);
+    }
+
+    public async Task<SshServerInfo> DetectAsync(CancellationToken ct)
+    {
+        const string probe = "export LC_ALL=C; uname -sm; getconf GNU_LIBC_VERSION 2>/dev/null || echo unknown-libc; git --version 2>/dev/null || echo missing-git";
+        var platform = SshServerInfo.Parse(await RunAsync(probe, null, ct).ConfigureAwait(false));
+        var server = platform with { Digest = ExpectedDigest(platform.Runtime) };
+        if (server.Digest == null)
+            return server;
+        var found = await RunAsync(server.Setup + $"if test -x \"$f\" && {server.Verify}; then echo ready; fi", null, ct).ConfigureAwait(false);
+        return server with { Installed = found == "ready" };
+    }
+
+    private string ExpectedDigest(string runtime)
+    {
+        // The desktop ships checksum manifests only. Never trust a checksum next to a user-selected file.
+        using var manifest = ServerDirectory == null
+            ? typeof(SshOptions).Assembly.GetManifestResourceStream($"server.{runtime}.sha256")
+            : File.OpenRead(Path.Combine(ServerDirectory, runtime, "SHA256SUMS"));
+        if (manifest == null)
+            return null;
+        using var reader = new StreamReader(manifest);
+        var digest = reader.ReadLine()?.Split(' ')[0];
+        if (digest?.Length != 64 || !digest.All(Uri.IsHexDigit))
+            throw new RepositoryException("Invalid SSH server checksum manifest.");
+        return digest.ToLowerInvariant();
+    }
+
+    // Only fixed scripts and a validated hex digest reach the remote shell.
     internal async Task<Process> ConnectAsync(CancellationToken ct)
     {
-        var platform = await RunAsync("uname -sm", null, ct).ConfigureAwait(false);
-        var rid = platform switch
+        var server = await DetectAsync(ct).ConfigureAwait(false);
+        var digest = server.Digest;
+        if (digest == null)
         {
-            "Linux x86_64" => "linux-x64",
-            "Linux aarch64" => "linux-arm64",
-            _ => throw new RepositoryException("Expected a Linux x64 or arm64 host with a silent login shell.")
-        };
-        using var binary = ServerDirectory == null
-            ? typeof(SshOptions).Assembly.GetManifestResourceStream($"server.{rid}")
-            : File.OpenRead(Path.Combine(ServerDirectory, rid, "sourcegit-server"));
-        if (binary == null)
-        {
-            if (Install)
-                throw new RepositoryException("This build has no bundled server. Install ~/.sourcegit-server/sourcegit-server manually.");
+            if (Install || !string.IsNullOrEmpty(ServerFile))
+                throw new RepositoryException("This development build has no trusted server checksum. Install ~/.sourcegit-server/sourcegit-server manually.");
             return Start("exec \"$HOME/.sourcegit-server/sourcegit-server\" --stdio");
         }
-        var digest = Convert.ToHexStringLower(await SHA256.HashDataAsync(binary, ct).ConfigureAwait(false));
-        var setup = $"set -eu; umask 077; d=\"$HOME/.sourcegit-server/bin/{digest}\"; f=\"$d/sourcegit-server\"; ";
-        var verify = $"echo \"{digest}  $f\" | sha256sum --check --status";
-        if (Install)
+        if (!server.Installed)
         {
-            var found = await RunAsync(setup + $"if test -x \"$f\" && {verify}; then echo ready; fi", null, ct).ConfigureAwait(false);
-            if (found != "ready")
-            {
-                binary.Position = 0;
-                var install = setup + "mkdir -p \"$d\"; t=$(mktemp \"$d/.install-XXXXXX\"); " +
-                    "trap \"rm -f \\\"\\$t\\\"\" EXIT; cat > \"$t\"; " +
-                    $"echo \"{digest}  $t\" | sha256sum --check --status; chmod 700 \"$t\"; mv -fT \"$t\" \"$f\"";
-                await RunAsync(install, binary, ct).ConfigureAwait(false);
-            }
+            if (!Install || string.IsNullOrEmpty(ServerFile))
+                throw new ServerRequiredException(server, Install);
+            using var binary = File.OpenRead(ServerFile);
+            if (binary.Length is <= 0 or > 64 * 1024 * 1024 ||
+                Convert.ToHexStringLower(await SHA256.HashDataAsync(binary, ct).ConfigureAwait(false)) != digest)
+                throw new IOException($"SHA-256 mismatch. Choose {server.FileName} from the matching SourceGit release.");
+            binary.Position = 0;
+            var install = server.Setup + "mkdir -p \"$d\"; t=$(mktemp \"$d/.install-XXXXXX\"); " +
+                "trap \"rm -f \\\"\\$t\\\"\" EXIT; cat > \"$t\"; " +
+                $"echo \"{digest}  $t\" | sha256sum --check --status; chmod 700 \"$t\"; mv -fT \"$t\" \"$f\"";
+            await RunAsync(install, binary, ct).ConfigureAwait(false);
         }
-        return Start(setup + verify + " || { echo \"Missing or invalid server. Enable server installation.\" >&2; exit 1; }; exec \"$f\" --stdio");
+        return Start(server.Setup + server.Verify + " || { echo \"Server checksum changed. Reconnect to verify it.\" >&2; exit 1; }; exec \"$f\" --stdio");
     }
 }

@@ -369,6 +369,8 @@ namespace SourceGit.Native
         [DllImport(libCoreFoundation)]
         private static extern void CFDictionarySetValue(IntPtr theDict, IntPtr key, IntPtr value);
         [DllImport(libCoreFoundation)]
+        private static extern void CFDictionaryRemoveValue(IntPtr theDict, IntPtr key);
+        [DllImport(libCoreFoundation)]
         private static extern void CFRelease(IntPtr cf);
 
         [DllImport(libSecurity)]
@@ -422,6 +424,8 @@ namespace SourceGit.Native
                 if (status != errSecDuplicateItem)
                     throw new Exception($"Failed to store credential to keychain: {status}");
 
+                // SecItemUpdate matches service/account only. The new secret is not a search attribute.
+                CFDictionaryRemoveValue(query, kSecValueData.Value);
                 attrsToUpdate = CFDictionaryCreateMutable(IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
                 CFDictionarySetValue(attrsToUpdate, kSecValueData.Value, dataCf);
                 status = SecItemUpdate(query, attrsToUpdate);

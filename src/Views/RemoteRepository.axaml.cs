@@ -2,7 +2,9 @@ using System;
 
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
@@ -15,6 +17,25 @@ namespace SourceGit.Views
         public RemoteRepository()
         {
             InitializeComponent();
+        }
+
+        private void OnDownloadServer(object sender, RoutedEventArgs e)
+        {
+            Native.OS.OpenBrowser("https://github.com/jiangzhimingx/sourcegit/releases");
+        }
+
+        private async void OnSelectServer(object sender, RoutedEventArgs e)
+        {
+            if (TopLevel.GetTopLevel(this) is not { } window || DataContext is not ViewModels.RemoteRepository vm)
+                return;
+
+            var selected = await window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = vm.DetectedServer?.FileName,
+                AllowMultiple = false,
+            });
+            if (selected.Count == 1)
+                vm.ServerFile = selected[0].TryGetLocalPath();
         }
 
         private void OnCommitContextRequested(object sender, ContextRequestedEventArgs e)

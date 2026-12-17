@@ -80,30 +80,41 @@ namespace SourceGit.ViewModels
             };
         }
 
-        public async void Connect()
+        public void Connect() => Start(false);
+
+        public void Detect() => Start(true);
+
+        private async void Start(bool detectOnly)
         {
             if (ConnectingOrConnected || Busy || _closed)
                 return;
 
-            Host = Host?.Trim();
-            if (string.IsNullOrEmpty(Host) || Root?.StartsWith('/') != true)
+            if (string.IsNullOrWhiteSpace(Host) || (!detectOnly && Root?.StartsWith('/') != true))
             {
                 Error = App.Text("RemoteSSH.Invalid");
                 return;
             }
 
-            if (_previous != (Host, Root))
+            if (!string.IsNullOrWhiteSpace(Port) && (!int.TryParse(Port, out var port) || port is < 1 or > 65535))
+            {
+                Error = App.Text("RemoteSSH.InvalidPort");
+                return;
+            }
+
+            if (!detectOnly && _previous != (Host, Port, Root))
             {
                 Message = Search = null;
                 Amend = false;
-                _previous = (Host, Root);
+                _previous = (Host, Port, Root);
             }
             ConnectingOrConnected = true;
             _lifetime = new CancellationTokenSource();
             var lifetime = _lifetime;
             await RunAsync(async () =>
             {
-                var remote = await RemoteSession.ConnectAsync(new SshOptions(Host, Install), lifetime.Token);
+                var remote = await OpenSSHAsync(detectOnly, lifetime.Token);
+                if (remote == null)
+                    return;
                 if (_lifetime != lifetime)
                 {
                     await remote.DisposeAsync();
@@ -132,12 +143,14 @@ namespace SourceGit.ViewModels
                 }, lifetime.Token);
                 lifetime.Token.ThrowIfCancellationRequested();
                 _repoId = repo.RepoId;
-                Location = $"{Host}   ·   {repo.Root}";
+                Location = $"{HostLabel}   ·   {repo.Root}";
                 _node.Name = $"SSH · {Host} / {repo.Root.Split('/').Last()}";
                 if (_unresolved != null)
                     await CheckResultAsync();
 
                 Connected = true;
+                await SaveConnectionAsync(lifetime.Token);
+                lifetime.Token.ThrowIfCancellationRequested();
                 CanWrite = repo.Capabilities.Contains("write") && _unresolved == null;
                 Update(repo);
                 _timer.Start();
@@ -148,6 +161,7 @@ namespace SourceGit.ViewModels
             });
             if (!Connected && lifetime == _lifetime)
                 Stop();
+            _pendingPassword = null;
         }
 
         public void Disconnect()
@@ -159,11 +173,15 @@ namespace SourceGit.ViewModels
         public void Close()
         {
             _closed = true;
+            Password = null;
             Stop();
         }
 
         private void Stop()
         {
+            _pendingPassword = null;
+            if (Connected)
+                AllowWrites = AllowNetwork = false;
             _timer.Stop();
             _lifetime?.Cancel();
             _lifetime?.Dispose();
@@ -491,7 +509,7 @@ namespace SourceGit.ViewModels
                 if (!await App.AskConfirmAsync(Location + "\n\n" + plan.Text) || session != _session)
                     return;
                 Writing = true;
-                _unresolved = (Host, Root, plan.OperationId);
+                _unresolved = (Host, Port, Root, plan.OperationId);
                 try
                 {
                     await CallAsync("working.apply", new Query { Ticket = plan.Ticket, OperationId = plan.OperationId });
@@ -521,7 +539,7 @@ namespace SourceGit.ViewModels
         private async Task CheckResultAsync()
         {
             var pending = _unresolved.Value;
-            if (pending.Host != Host || pending.Path != Root)
+            if (pending.Host != Host || pending.Port != Port || pending.Path != Root)
             {
                 Error = App.Text("RemoteSSH.Pending", pending.Id);
                 return;
@@ -602,7 +620,7 @@ namespace SourceGit.ViewModels
         private bool _changingFile;
         private bool _changingHunks;
         private int _hunkChoice;
-        private (string Host, string Path) _previous;
-        private (string Host, string Path, string Id)? _unresolved;
+        private (string Host, string Port, string Path) _previous;
+        private (string Host, string Port, string Path, string Id)? _unresolved;
     }
 }

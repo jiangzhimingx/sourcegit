@@ -23,6 +23,7 @@ jobs:
     container: ubuntu:20.04
     env:
       LANG: C.UTF-8
+      SERVER: sourcegit-server.${{ matrix.runtime }}.glibc2.31
     timeout-minutes: 25
     steps:
       - name: Install build and test dependencies
@@ -39,17 +40,17 @@ jobs:
         run: |
           dotnet publish SourceGit.Server/SourceGit.Server.csproj -r ${{ matrix.runtime }} -c Release -p:PublishAot=true -o out
           mkdir server
-          cp out/SourceGit.Server server/sourcegit-server
-          (cd server && sha256sum sourcegit-server > SHA256SUMS)
+          cp out/SourceGit.Server "server/$SERVER"
+          (cd server && sha256sum "$SERVER" > SHA256SUMS)
       - name: Check glibc requirements and test on Ubuntu 20.04
         run: |
           getconf GNU_LIBC_VERSION
           git --version
-          required=$(readelf --version-info server/sourcegit-server | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
+          required=$(readelf --version-info "server/$SERVER" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
           echo "Highest glibc symbol version is $required"
           test -n "$required"
           dpkg --compare-versions "${required#GLIBC_}" le 2.31
-          python3 tests/RemoteSSH/test_server.py "$PWD/server/sourcegit-server"
+          python3 tests/RemoteSSH/test_server.py "$PWD/server/$SERVER"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.runtime }}
@@ -88,14 +89,14 @@ jobs:
         with:
           pattern: linux-*
           path: servers
-      - name: Verify both embedded servers and publish
+      - name: Verify the two server manifests and publish the desktop
         run: |
           for rid in linux-x64 linux-arm64; do
             (cd "servers/$rid" && shasum -a 256 -c SHA256SUMS)
           done
           echo "VERSION=$(cat VERSION)" >> "$GITHUB_ENV"
           dotnet publish src/SourceGit.csproj -c Release -r "$RUNTIME" -o build/SourceGit
-      - name: Verify desktop architecture and embedded binaries
+      - name: Verify desktop architecture and checksum-only packaging
         run: |
           app=build/SourceGit/SourceGit
           file "$app"
@@ -109,9 +110,11 @@ jobs:
           from pathlib import Path
           app = Path("build/SourceGit/SourceGit").read_bytes()
           for runtime in ("linux-x64", "linux-arm64"):
-              binary = (Path("servers") / runtime / "sourcegit-server").read_bytes()
-              if not binary or binary not in app:
-                  raise SystemExit(f"Missing or altered {runtime} server")
+              folder = Path("servers") / runtime
+              binary = (folder / f"sourcegit-server.{runtime}.glibc2.31").read_bytes()
+              manifest = (folder / "SHA256SUMS").read_bytes()
+              if not binary or binary in app or not manifest or manifest not in app:
+                  raise SystemExit(f"Expected only the {runtime} checksum in the desktop")
           PY
       - name: Package macOS app and verify ad hoc signature
         if: runner.os == 'macOS'

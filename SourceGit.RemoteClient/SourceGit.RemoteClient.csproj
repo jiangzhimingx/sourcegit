@@ -5,8 +5,8 @@
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="../servers/linux-x64/sourcegit-server" LogicalName="server.linux-x64" Condition="Exists('../servers/linux-x64/sourcegit-server')" />
-    <EmbeddedResource Include="../servers/linux-arm64/sourcegit-server" LogicalName="server.linux-arm64" Condition="Exists('../servers/linux-arm64/sourcegit-server')" />
+    <EmbeddedResource Include="../servers/linux-x64/SHA256SUMS" LogicalName="server.linux-x64.sha256" Condition="Exists('../servers/linux-x64/SHA256SUMS')" />
+    <EmbeddedResource Include="../servers/linux-arm64/SHA256SUMS" LogicalName="server.linux-arm64.sha256" Condition="Exists('../servers/linux-arm64/SHA256SUMS')" />
     <ProjectReference Include="../SourceGit.Protocol/SourceGit.Protocol.csproj" />
   </ItemGroup>
 </Project>

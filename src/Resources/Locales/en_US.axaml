@@ -816,29 +816,51 @@
   <x:String x:Key="Text.RemoteSSH.Compare" xml:space="preserve">Ctrl / ⌘ + click two commits to compare their snapshots.</x:String>
   <x:String x:Key="Text.RemoteSSH.CompareWith" xml:space="preserve">Compare {0} → {1}</x:String>
   <x:String x:Key="Text.RemoteSSH.Connect" xml:space="preserve">Connect</x:String>
+  <x:String x:Key="Text.RemoteSSH.DefaultPort" xml:space="preserve">SSH config</x:String>
+  <x:String x:Key="Text.RemoteSSH.Detect" xml:space="preserve">Check host</x:String>
   <x:String x:Key="Text.RemoteSSH.Disconnect" xml:space="preserve">Disconnect</x:String>
+  <x:String x:Key="Text.RemoteSSH.Download" xml:space="preserve">Downloads</x:String>
   <x:String x:Key="Text.RemoteSSH.Find" xml:space="preserve">Search</x:String>
-  <x:String x:Key="Text.RemoteSSH.Hint" xml:space="preserve">Use an SSH alias or user@host. Verify the host key and set up key-based login in your terminal first. Configure the port, key and jump host in ~/.ssh/config.</x:String>
+  <x:String x:Key="Text.RemoteSSH.Forget" xml:space="preserve">Forget connection</x:String>
+  <x:String x:Key="Text.RemoteSSH.ForgetPassword" xml:space="preserve">Forget password</x:String>
+  <x:String x:Key="Text.RemoteSSH.Hint" xml:space="preserve">Use an SSH alias or user@host. Verify the host key in your terminal first.</x:String>
   <x:String x:Key="Text.RemoteSSH.History" xml:space="preserve">History</x:String>
   <x:String x:Key="Text.RemoteSSH.Host" xml:space="preserve">SSH host</x:String>
   <x:String x:Key="Text.RemoteSSH.HunkChanged" xml:space="preserve">The file has changed. Review the patch and choose a hunk again.</x:String>
-  <x:String x:Key="Text.RemoteSSH.Install" xml:space="preserve">Install or update the server in ~/.sourcegit-server if needed</x:String>
+  <x:String x:Key="Text.RemoteSSH.Install" xml:space="preserve">Allow installing the selected server in ~/.sourcegit-server</x:String>
   <x:String x:Key="Text.RemoteSSH.Invalid" xml:space="preserve">Enter an SSH host and an absolute repository path.</x:String>
+  <x:String x:Key="Text.RemoteSSH.InvalidPort" xml:space="preserve">Enter a port from 1 to 65535 or leave it blank.</x:String>
+  <x:String x:Key="Text.RemoteSSH.KeychainReadFailed" xml:space="preserve">Cannot read the saved password. Unlock the system keychain or enter the password again.</x:String>
   <x:String x:Key="Text.RemoteSSH.More" xml:space="preserve">Load more</x:String>
   <x:String x:Key="Text.RemoteSSH.Name" xml:space="preserve">New branch or tag name</x:String>
   <x:String x:Key="Text.RemoteSSH.Network" xml:space="preserve">Allow fetch, pull and push using credentials on the server</x:String>
+  <x:String x:Key="Text.RemoteSSH.New" xml:space="preserve">New</x:String>
+  <x:String x:Key="Text.RemoteSSH.NoKeychain" xml:space="preserve">No system keychain is available. On Linux, install secret-tool and enable Secret Service.</x:String>
   <x:String x:Key="Text.RemoteSSH.Open" xml:space="preserve">Open a repository over SSH</x:String>
+  <x:String x:Key="Text.RemoteSSH.Password" xml:space="preserve">SSH password</x:String>
+  <x:String x:Key="Text.RemoteSSH.PasswordHint" xml:space="preserve">Leave blank to use SSH keys or your agent</x:String>
   <x:String x:Key="Text.RemoteSSH.Pending" xml:space="preserve">Operation {0} has no confirmed outcome. Reconnect to the same repository and verify before retrying.</x:String>
   <x:String x:Key="Text.RemoteSSH.Pin" xml:space="preserve">Select {0} for comparison</x:String>
+  <x:String x:Key="Text.RemoteSSH.Port" xml:space="preserve">Port</x:String>
   <x:String x:Key="Text.RemoteSSH.ReadOnly" xml:space="preserve">Read only</x:String>
   <x:String x:Key="Text.RemoteSSH.Refresh" xml:space="preserve">Refresh</x:String>
   <x:String x:Key="Text.RemoteSSH.Refs" xml:space="preserve">Branches, tags and stashes</x:String>
+  <x:String x:Key="Text.RemoteSSH.Remember" xml:space="preserve">Remember connection</x:String>
+  <x:String x:Key="Text.RemoteSSH.RememberPassword" xml:space="preserve">Save password in system keychain</x:String>
   <x:String x:Key="Text.RemoteSSH.Resolve" xml:space="preserve">Mark resolved</x:String>
   <x:String x:Key="Text.RemoteSSH.Root" xml:space="preserve">Absolute path to the repository on Linux</x:String>
   <x:String x:Key="Text.RemoteSSH.Run" xml:space="preserve">Review operation…</x:String>
+  <x:String x:Key="Text.RemoteSSH.SaveFailed" xml:space="preserve">Connected, but could not save the connection or password. Check preferences and the system keychain.</x:String>
+  <x:String x:Key="Text.RemoteSSH.Saved" xml:space="preserve">Saved connections</x:String>
+  <x:String x:Key="Text.RemoteSSH.SavedPassword" xml:space="preserve">Saved in system keychain. Type to replace.</x:String>
   <x:String x:Key="Text.RemoteSSH.Search" xml:space="preserve">Search commit messages</x:String>
+  <x:String x:Key="Text.RemoteSSH.ServerFile" xml:space="preserve">Select local server…</x:String>
+  <x:String x:Key="Text.RemoteSSH.ServerHint" xml:space="preserve">Check the host to identify the right server. Existing verified installations are reused.</x:String>
+  <x:String x:Key="Text.RemoteSSH.ServerReady" xml:space="preserve">Remote server verified. Connect without downloading a file.</x:String>
+  <x:String x:Key="Text.RemoteSSH.ServerRequired" xml:space="preserve">The matching server is missing. Allow installation and select {0} on this computer.</x:String>
   <x:String x:Key="Text.RemoteSSH.Swap" xml:space="preserve">Swap revisions</x:String>
-  <x:String x:Key="Text.RemoteSSH.Trust" xml:space="preserve">Open only trusted repositories. Git can run configured filters and hooks. SourceGit starts the server over SSH for this tab only.</x:String>
+  <x:String x:Key="Text.RemoteSSH.TargetChanged" xml:space="preserve">The SSH alias now resolves to a different host, user or port. Verify it before entering a new password.</x:String>
+  <x:String x:Key="Text.RemoteSSH.Trust" xml:space="preserve">Only open trusted repositories. Git can run filters and hooks.</x:String>
   <x:String x:Key="Text.RemoteSSH.Whole" xml:space="preserve">Entire file</x:String>
   <x:String x:Key="Text.RemoteSSH.Worktree" xml:space="preserve">Working tree</x:String>
   <x:String x:Key="Text.RemoteSSH.Writable" xml:space="preserve">Read and write</x:String>

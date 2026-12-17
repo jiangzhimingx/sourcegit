@@ -820,29 +820,51 @@
   <x:String x:Key="Text.RemoteSSH.Compare" xml:space="preserve">按住 Ctrl / ⌘ 点击两个提交，对比两个版本之间的全部变更。</x:String>
   <x:String x:Key="Text.RemoteSSH.CompareWith" xml:space="preserve">对比 {0} → {1}</x:String>
   <x:String x:Key="Text.RemoteSSH.Connect" xml:space="preserve">连接</x:String>
+  <x:String x:Key="Text.RemoteSSH.DefaultPort" xml:space="preserve">SSH 配置</x:String>
+  <x:String x:Key="Text.RemoteSSH.Detect" xml:space="preserve">检测环境</x:String>
   <x:String x:Key="Text.RemoteSSH.Disconnect" xml:space="preserve">断开连接</x:String>
+  <x:String x:Key="Text.RemoteSSH.Download" xml:space="preserve">下载页面</x:String>
   <x:String x:Key="Text.RemoteSSH.Find" xml:space="preserve">搜索</x:String>
-  <x:String x:Key="Text.RemoteSSH.Hint" xml:space="preserve">输入 SSH 别名或 user@host。请先在终端核验主机密钥并配置免密登录。端口、密钥和跳板机可在 ~/.ssh/config 中设置。</x:String>
+  <x:String x:Key="Text.RemoteSSH.Forget" xml:space="preserve">忘记连接</x:String>
+  <x:String x:Key="Text.RemoteSSH.ForgetPassword" xml:space="preserve">忘记密码</x:String>
+  <x:String x:Key="Text.RemoteSSH.Hint" xml:space="preserve">输入 SSH 别名或 user@host。首次连接前，请在终端核验主机密钥。</x:String>
   <x:String x:Key="Text.RemoteSSH.History" xml:space="preserve">提交历史</x:String>
   <x:String x:Key="Text.RemoteSSH.Host" xml:space="preserve">SSH 主机</x:String>
   <x:String x:Key="Text.RemoteSSH.HunkChanged" xml:space="preserve">文件已变化，请检查补丁并重新选择区块。</x:String>
-  <x:String x:Key="Text.RemoteSSH.Install" xml:space="preserve">允许按需安装或更新服务端到 ~/.sourcegit-server</x:String>
+  <x:String x:Key="Text.RemoteSSH.Install" xml:space="preserve">允许安装或更新所选服务端到 ~/.sourcegit-server</x:String>
   <x:String x:Key="Text.RemoteSSH.Invalid" xml:space="preserve">请输入 SSH 主机和仓库绝对路径。</x:String>
+  <x:String x:Key="Text.RemoteSSH.InvalidPort" xml:space="preserve">端口请输入 1 到 65535 之间的整数，或留空。</x:String>
+  <x:String x:Key="Text.RemoteSSH.KeychainReadFailed" xml:space="preserve">无法读取已保存的密码。请解锁系统钥匙串或重新输入密码。</x:String>
   <x:String x:Key="Text.RemoteSSH.More" xml:space="preserve">加载更多</x:String>
   <x:String x:Key="Text.RemoteSSH.Name" xml:space="preserve">新分支或标签的名称</x:String>
   <x:String x:Key="Text.RemoteSSH.Network" xml:space="preserve">允许使用服务器上的凭据执行 fetch、pull 和 push</x:String>
+  <x:String x:Key="Text.RemoteSSH.New" xml:space="preserve">新建</x:String>
+  <x:String x:Key="Text.RemoteSSH.NoKeychain" xml:space="preserve">系统钥匙串不可用。Linux 需安装 secret-tool 并启用 Secret Service。</x:String>
   <x:String x:Key="Text.RemoteSSH.Open" xml:space="preserve">通过 SSH 打开远程仓库</x:String>
+  <x:String x:Key="Text.RemoteSSH.Password" xml:space="preserve">SSH 密码</x:String>
+  <x:String x:Key="Text.RemoteSSH.PasswordHint" xml:space="preserve">留空使用 SSH 密钥或代理</x:String>
   <x:String x:Key="Text.RemoteSSH.Pending" xml:space="preserve">操作 {0} 结果尚未确认。请重新连接同一仓库，核对结果后再操作。</x:String>
   <x:String x:Key="Text.RemoteSSH.Pin" xml:space="preserve">选择 {0} 作为对比起点</x:String>
+  <x:String x:Key="Text.RemoteSSH.Port" xml:space="preserve">端口</x:String>
   <x:String x:Key="Text.RemoteSSH.ReadOnly" xml:space="preserve">只读</x:String>
   <x:String x:Key="Text.RemoteSSH.Refresh" xml:space="preserve">刷新</x:String>
   <x:String x:Key="Text.RemoteSSH.Refs" xml:space="preserve">分支、标签与储藏</x:String>
+  <x:String x:Key="Text.RemoteSSH.Remember" xml:space="preserve">记住连接</x:String>
+  <x:String x:Key="Text.RemoteSSH.RememberPassword" xml:space="preserve">在系统钥匙串中记住密码</x:String>
   <x:String x:Key="Text.RemoteSSH.Resolve" xml:space="preserve">标记为已解决</x:String>
   <x:String x:Key="Text.RemoteSSH.Root" xml:space="preserve">Linux 服务器上的仓库绝对路径</x:String>
   <x:String x:Key="Text.RemoteSSH.Run" xml:space="preserve">预览操作…</x:String>
+  <x:String x:Key="Text.RemoteSSH.SaveFailed" xml:space="preserve">已连接，但未能保存连接或密码。请检查配置目录和系统钥匙串。</x:String>
+  <x:String x:Key="Text.RemoteSSH.Saved" xml:space="preserve">已保存的连接</x:String>
+  <x:String x:Key="Text.RemoteSSH.SavedPassword" xml:space="preserve">已保存到系统钥匙串，输入新密码可替换</x:String>
   <x:String x:Key="Text.RemoteSSH.Search" xml:space="preserve">搜索提交信息</x:String>
+  <x:String x:Key="Text.RemoteSSH.ServerFile" xml:space="preserve">选择本地服务端…</x:String>
+  <x:String x:Key="Text.RemoteSSH.ServerHint" xml:space="preserve">检测环境后可查看匹配的服务端。远端已有匹配版本时会直接复用。</x:String>
+  <x:String x:Key="Text.RemoteSSH.ServerReady" xml:space="preserve">已验证远端服务端，可直接连接，无需下载。</x:String>
+  <x:String x:Key="Text.RemoteSSH.ServerRequired" xml:space="preserve">远端缺少匹配版本。请勾选允许安装，在本机选择 {0} 后重新连接。</x:String>
   <x:String x:Key="Text.RemoteSSH.Swap" xml:space="preserve">交换对比方向</x:String>
-  <x:String x:Key="Text.RemoteSSH.Trust" xml:space="preserve">请只打开受信任的仓库。Git 可能执行仓库配置的过滤器和钩子。服务端进程随当前 SSH 标签页启动和关闭。</x:String>
+  <x:String x:Key="Text.RemoteSSH.TargetChanged" xml:space="preserve">SSH 别名对应的主机、用户或端口已变更，已停用原密码。请核实后重新输入。</x:String>
+  <x:String x:Key="Text.RemoteSSH.Trust" xml:space="preserve">只连接可信仓库。Git 可能会运行仓库配置的过滤器和钩子。</x:String>
   <x:String x:Key="Text.RemoteSSH.Whole" xml:space="preserve">整个文件</x:String>
   <x:String x:Key="Text.RemoteSSH.Worktree" xml:space="preserve">工作区</x:String>
   <x:String x:Key="Text.RemoteSSH.Writable" xml:space="preserve">可写</x:String>
