@@ -16,6 +16,9 @@ with tempfile.TemporaryDirectory() as folder:
     server = base / "servers" / rid / "sourcegit-server"
     server.parent.mkdir(parents=True)
     shutil.copyfile(sys.argv[1], server)
+    incompatible = base / "incompatible" / rid / "sourcegit-server"
+    incompatible.parent.mkdir(parents=True)
+    incompatible.write_text("#!/bin/sh\necho 'GLIBC_2.34 not found' >&2\nexit 1\n")
     repo = base / "remote repo 测试 '$"
     repo.mkdir()
     for name in ("host", "client"):
@@ -55,7 +58,8 @@ ForceCommand export HOME={base}; exec /bin/sh -c "$SSH_ORIGINAL_COMMAND"
     def git(*args):
         subprocess.check_call(["git", *args], cwd=repo)
 
-    git("init", "-q", "-b", "main")
+    git("init", "-q")
+    git("symbolic-ref", "HEAD", "refs/heads/main")
     git("config", "user.name", "Test")
     git("config", "user.email", "test@example.invalid")
     for text in ("old", "middle", "new"):

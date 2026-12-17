@@ -144,12 +144,13 @@ public sealed partial class RepositorySession
             }
             else
             {
-                var paths = q.Path + '\0';
+                // Git 2.25's rm lacks --pathspec-from-file. Git.RunAsync passes literal argv entries.
+                var paths = new List<string> { q.Path };
                 if (change.OriginalPath != null && (unstage ? change.Index : change.Worktree) == "R")
-                    paths += change.OriginalPath + '\0';
+                    paths.Add(change.OriginalPath);
                 string[] args = !unstage ? ["add", "-A"] :
                     info.Head == "(initial)" ? ["rm", "--cached"] : ["restore", "--staged"];
-                command = new([..args, "--pathspec-from-file=-", "--pathspec-file-nul"], paths);
+                command = new([..args, "--", ..paths]);
             }
         }
         else

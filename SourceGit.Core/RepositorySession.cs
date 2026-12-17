@@ -53,7 +53,9 @@ public sealed partial class RepositorySession : IRepositorySession
         _id = Guid.NewGuid().ToString("N");
         _write = q.Write;
         _network = q.Write && q.Network;
-        _common = (await Run(["rev-parse", "--path-format=absolute", "--git-common-dir"], ct)).TrimEnd('\n');
+        // Git 2.25 prints unknown rev-parse options verbatim. Resolve relative paths at the worktree root.
+        var common = (await Run(["rev-parse", "--git-common-dir"], ct)).TrimEnd('\n');
+        _common = Path.GetFullPath(common, root);
         _gitDir = (await Run(["rev-parse", "--absolute-git-dir"], ct)).TrimEnd('\n');
         _git.Identity = new RepositoryIdentity(root, _gitDir, _common);
         _timer = new Timer(_ =>
@@ -199,7 +201,7 @@ public sealed partial class RepositorySession : IRepositorySession
     private async Task<Reply> DiffAsync(Query q, CancellationToken ct)
     {
         var path = ValidatePath(q.Path);
-        var args = new List<string> { "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative", "--full-index" };
+        var args = new List<string> { "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--full-index" };
         Change change;
         if (q.Right != null)
         {

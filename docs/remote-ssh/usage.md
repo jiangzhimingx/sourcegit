@@ -5,10 +5,16 @@
 ## 连接
 
 1. 在桌面终端用 `ssh dev-box` 登录，核验服务器指纹，确保密钥或本机代理支持非交互认证。用户、端口、密钥文件、跳板机按需写入本机 `~/.ssh/config`。只使用本人信任的 SSH 配置。
-2. 确认 Linux 主机使用 glibc，具有 Git、sh、uname、sha256sum、mktemp 和可执行的主目录。使用支持 porcelain v2、switch 和 restore 的现代 Git。登录脚本不得向非交互标准输出写入欢迎语。
+2. 确认 Linux 主机具有 glibc 2.31 或更高版本、Git 2.25.1 或更高版本、sh、uname、sha256sum、mktemp 和可执行的主目录。服务端在 Ubuntu 20.04 的系统 Git 上测试。登录脚本不得向非交互标准输出写入欢迎语。
 3. 在 SourceGit 新建标签页，点左上角 **SSH**。填写别名或 `user@host` 和远端 Git 工作树的真实绝对根路径。示例为 `dev-box` 和 `/home/me/project`。只连接可信主机、可信仓库。即使查看状态，Git 也可能执行仓库指定的过滤器。
 4. 使用本分支工作流的包时，首次勾选允许安装。客户端匹配 x86_64 或 aarch64，在 SSH 通道中传输内嵌程序到 `~/.sourcegit-server/bin/<sha256>/sourcegit-server`，核对摘要再启动。已经有匹配程序时可以取消勾选。校验使用本地二进制摘要，信任基础是客户端安装包和已核验的主机密钥。服务端使用登录用户权限，不监听端口，不注册系统服务，不需要 SFTP 或单独安装 .NET。
 5. 默认以只读模式打开。要修改仓库，连接前启用写入。需要 fetch、pull、push 时另外启用网络操作，使用远端已有凭据。默认关闭本机代理转发，Git 上游要求交互认证时请在服务器上完成配置。
+
+## 升级与排查
+
+从 `v2026.25-ssh.1` 升级时，退出旧版并打开新客户端，勾选 **允许按需安装或更新服务端** 后重连。新旧服务端按摘要存放在不同目录，旧版不会自动删除。更新服务端无需开启仓库写入或推拉权限。
+
+如果旧版在 Ubuntu 20.04 上连接后立即提示 `A task was canceled.`，可能是旧服务端依赖更高版本的 glibc。请升级至 `v2026.25-ssh.2` 或更新版本，无需替换系统 glibc。新版会显示服务端启动时的错误信息。可在远端执行 `getconf GNU_LIBC_VERSION` 和 `git --version` 核对环境。
 
 ## 操作
 
@@ -20,7 +26,7 @@
 
 ## 构建和测试
 
-在仓库根目录运行下列命令。用 Linux x64 为例，ARM64 在对应架构上将 `linux-x64` 换为 `linux-arm64`。桌面构建会自动嵌入存在于 `servers` 下的对应文件。没有内嵌程序的开发构建仅支持用户手动预装的 `~/.sourcegit-server/sourcegit-server`。
+在仓库根目录运行下列命令。用 Linux x64 为例，ARM64 在对应架构上将 `linux-x64` 换为 `linux-arm64`。Native AOT 会链接构建环境的 glibc。要兼容 Ubuntu 20.04，请按 `.github/workflows/remote-ssh.yml` 在 Ubuntu 20.04 容器内发布并测试服务端。桌面构建会自动嵌入存在于 `servers` 下的对应文件。没有内嵌程序的开发构建仅支持用户手动预装的 `~/.sourcegit-server/sourcegit-server`。
 
 ```sh
 dotnet publish SourceGit.Server/SourceGit.Server.csproj -c Release -r linux-x64 -p:PublishAot=true -o out

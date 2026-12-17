@@ -25,6 +25,21 @@ async Task<string> CheckAsync(IRepositorySession session)
 }
 
 var local = await CheckAsync(new RepositorySession());
+async Task ExpectStartupErrorAsync(SshOptions options, string reason)
+{
+    try
+    {
+        await using var unexpected = await RemoteSession.ConnectAsync(options, ct);
+        throw new Exception("Unexpectedly started without a compatible server.");
+    }
+    catch (IOException e) when (e.Message.Contains(reason, StringComparison.Ordinal))
+    {
+        Console.WriteLine("SSH startup failure reported: " + reason);
+    }
+}
+
+await ExpectStartupErrorAsync(opts with { ServerDirectory = Path.Combine(path, "..", "incompatible") }, "GLIBC_2.34");
+await ExpectStartupErrorAsync(opts with { Install = false }, "Enable server installation");
 var ssh = await CheckAsync(await RemoteSession.ConnectAsync(opts, ct));
 var reuse = await CheckAsync(await RemoteSession.ConnectAsync(opts with { Install = false }, ct));
 if (local != ssh || ssh != reuse)

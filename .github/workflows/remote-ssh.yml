@@ -19,8 +19,18 @@ jobs:
           - runtime: linux-arm64
             os: ubuntu-24.04-arm
     runs-on: ${{ matrix.os }}
+    # Native AOT links against the build host's libc. Keep both targets on the same baseline.
+    container: ubuntu:20.04
+    env:
+      LANG: C.UTF-8
     timeout-minutes: 25
     steps:
+      - name: Install build and test dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates clang zlib1g-dev git libicu66 python3 curl binutils unzip
       - uses: actions/checkout@v6
       - uses: actions/setup-dotnet@v5
         with:
@@ -31,8 +41,15 @@ jobs:
           mkdir server
           cp out/SourceGit.Server server/sourcegit-server
           (cd server && sha256sum sourcegit-server > SHA256SUMS)
-      - name: Test the published server
-        run: python3 tests/RemoteSSH/test_server.py "$PWD/server/sourcegit-server"
+      - name: Check glibc requirements and test on Ubuntu 20.04
+        run: |
+          getconf GNU_LIBC_VERSION
+          git --version
+          required=$(readelf --version-info server/sourcegit-server | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
+          echo "Highest glibc symbol version is $required"
+          test -n "$required"
+          dpkg --compare-versions "${required#GLIBC_}" le 2.31
+          python3 tests/RemoteSSH/test_server.py "$PWD/server/sourcegit-server"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.runtime }}

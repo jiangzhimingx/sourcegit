@@ -51,6 +51,14 @@ class RemoteTests(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", *args], env=self.env, cwd=self.root).decode().strip()
 
+    def init_repo(self, branch, bare=None):
+        # Ubuntu 20.04 has Git 2.25, which predates git init -b.
+        if bare:
+            self.git("init", "-q", "--bare", str(bare))
+        else:
+            self.git("init", "-q")
+        self.git("-C", str(bare or self.root), "symbolic-ref", "HEAD", "refs/heads/" + branch)
+
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
@@ -58,7 +66,7 @@ class RemoteTests(unittest.TestCase):
         self.root.mkdir()
         self.env = dict(os.environ, HOME=self.folder.name, GIT_CONFIG_NOSYSTEM="1",
                         GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0")
-        self.git("init", "-q", "-b", "main")
+        self.init_repo("main")
         self.git("config", "user.name", "Example")
         self.git("config", "user.email", "demo@example.invalid")
         self.file = self.root / "one"
@@ -78,6 +86,15 @@ class RemoteTests(unittest.TestCase):
 
     def call(self, method, **args):
         return self.s.call(method, repoId=self.repo, **args)
+
+    def test_linked_worktree(self):
+        linked = Path(self.folder.name) / "linked worktree"
+        self.git("worktree", "add", "-q", "-b", "linked", str(linked))
+        info = self.s.call("repo.open", path=str(linked))
+        self.assertEqual(info["branch"], "linked")
+        (linked / "one").write_text("worktree change\n")
+        self.repo = info["repoId"]
+        self.assertIn("+worktree change", self.call("diff.open", path="one")["text"])
 
     def test_history(self):
         (self.root/"middle").write_text("from C\n")
@@ -212,7 +229,7 @@ class RemoteTests(unittest.TestCase):
 
     def test_pull_and_push(self):
         bare = Path(self.folder.name) / "upstream"
-        self.git("init", "--bare", "-q", "-b", "main", str(bare))
+        self.init_repo("main", bare)
         self.git("remote", "add", "upstream", str(bare))
         self.repo = self.s.call("repo.open", path=str(self.root), write=True, network=True)["repoId"]
         self.apply(self.plan("push", target="upstream"))
@@ -231,7 +248,7 @@ class RemoteTests(unittest.TestCase):
         self.open(True)
         self.root.rename(self.root.with_suffix(".old"))
         self.root.mkdir()
-        self.git("init", "-q", "-b", "other")
+        self.init_repo("other")
         self.call("repo.refresh", error=True)
         self.call("history.page", error=True)
 
@@ -257,7 +274,7 @@ class RemoteTests(unittest.TestCase):
         old = Path(self.folder.name) / "old"
         new = Path(self.folder.name) / "new"
         for path in (old, new):
-            self.git("init", "--bare", "-q", "-b", "main", str(path))
+            self.init_repo("main", path)
         self.git("remote", "add", "origin", str(old))
         self.repo = self.s.call("repo.open", path=str(self.root), write=True, network=True)["repoId"]
         plan = self.plan("push", target="origin")

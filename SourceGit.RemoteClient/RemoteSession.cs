@@ -12,6 +12,7 @@ public sealed class RemoteSession : IRepositorySession
     private readonly Task _reader;
     private readonly ConcurrentDictionary<string, TaskCompletionSource<Reply>> _pending = new();
     private readonly CancellationTokenSource _closed = new();
+    private volatile string _disconnectReason;
     private int _disposed;
     private int _serial;
 
@@ -30,9 +31,7 @@ public sealed class RemoteSession : IRepositorySession
         var connection = new RemoteSession(await options.ConnectAsync(ct).ConfigureAwait(false));
         try
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(20));
-            var hello = await connection.CallAsync("session.hello", new() { Version = Wire.Version }, timeout.Token).ConfigureAwait(false);
+            var hello = await connection.CallAsync("session.hello", new() { Version = Wire.Version }, ct).ConfigureAwait(false);
             if (hello.Version != Wire.Version)
                 throw new RepositoryException("Incompatible server version.");
             return connection;
@@ -47,19 +46,41 @@ public sealed class RemoteSession : IRepositorySession
     public async Task<Reply> CallAsync(string method, Query query, CancellationToken cancellation = default)
     {
         var id = Interlocked.Increment(ref _serial).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation, _closed.Token);
-        timeout.CancelAfter(TimeSpan.FromMinutes(method == "working.apply" ? 11 : 3));
+        // A transport failure completes the pending reply with the server's diagnostic.
+        // Linking the reader's shutdown token here could cancel WaitAsync before that reply runs.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        timeout.CancelAfter(method switch
+        {
+            "session.hello" => TimeSpan.FromSeconds(20),
+            "working.apply" => TimeSpan.FromMinutes(11),
+            _ => TimeSpan.FromMinutes(3)
+        });
         var response = new TaskCompletionSource<Reply>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pending[id] = response;
         try
         {
-            timeout.Token.ThrowIfCancellationRequested();
-            await _wire.SendAsync(new() { Id = id, Method = method, Params = query }, timeout.Token).ConfigureAwait(false);
+            cancellation.ThrowIfCancellationRequested();
+            if (_disconnectReason is { } reason)
+                throw new IOException(reason);
+            try
+            {
+                await _wire.SendAsync(new() { Id = id, Method = method, Params = query }, timeout.Token).ConfigureAwait(false);
+            }
+            catch (IOException e)
+            {
+                // The server may have exited before we finished writing the handshake.
+                // Give the reader a chance to collect stderr instead of reporting a broken pipe.
+                await Task.WhenAny(_reader, Task.Delay(TimeSpan.FromSeconds(2), timeout.Token)).ConfigureAwait(false);
+                cancellation.ThrowIfCancellationRequested();
+                throw new IOException(_disconnectReason ?? e.Message, e);
+            }
             return await response.Task.WaitAsync(timeout.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException e)
         {
             SshOptions.Kill(_process);
+            if (!cancellation.IsCancellationRequested)
+                throw new TimeoutException($"Remote SSH timed out during {method}.", e);
             throw;
         }
         finally
@@ -100,10 +121,10 @@ public sealed class RemoteSession : IRepositorySession
         }
         finally
         {
+            _disconnectReason = message;
             SshOptions.Kill(_process);
             foreach (var request in _pending.Values)
                 request.TrySetException(new IOException(message));
-            _closed.Cancel();
             if (_disposed == 0)
                 Disconnected?.Invoke(message);
         }

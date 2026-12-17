@@ -62,6 +62,11 @@ public sealed record SshOptions(string Host, bool Install = false, string Server
                 throw new IOException(errors.Result.Length > 0 ? errors.Result : "SSH server verification failed.");
             return output.Result;
         }
+        catch (OperationCanceledException e) when (!ct.IsCancellationRequested)
+        {
+            var step = upload != null ? "uploading the server" : "checking the remote host";
+            throw new TimeoutException($"SSH timed out while {step}.", e);
+        }
         finally
         {
             if (!process.HasExited)
