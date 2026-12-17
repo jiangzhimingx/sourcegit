@@ -31,9 +31,9 @@
         </StackPanel>
         <TextBlock Classes="muted" Text="{DynamicResource Text.RemoteSSH.Hint}"/>
         <TextBlock Classes="bold" Text="{DynamicResource Text.RemoteSSH.Host}" Margin="0,8,0,0"/>
-        <TextBox Text="{Binding Host}" Watermark="dev-box   /   user@host"/>
+        <TextBox Height="30" Text="{Binding Host}" Watermark="dev-box   /   user@host"/>
         <TextBlock Classes="bold" Text="{DynamicResource Text.RemoteSSH.Root}"/>
-        <TextBox Text="{Binding Root}" Watermark="/home/user/project"/>
+        <TextBox Height="30" Text="{Binding Root}" Watermark="/home/user/project"/>
         <CheckBox Content="{DynamicResource Text.RemoteSSH.Install}" IsChecked="{Binding Install}" Margin="0,6,0,0"/>
         <CheckBox Content="{DynamicResource Text.RemoteSSH.Write}" IsChecked="{Binding AllowWrites}"/>
         <CheckBox Content="{DynamicResource Text.RemoteSSH.Network}" IsChecked="{Binding AllowNetwork}" IsEnabled="{Binding AllowWrites}"/>
@@ -44,11 +44,20 @@
     </ScrollViewer>
 
     <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto" IsVisible="{Binding Connected}" IsEnabled="{Binding !Busy}" Margin="12,6,12,12">
-      <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8" Margin="0,0,0,8">
+      <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="8" Margin="0,0,0,8">
         <Button Classes="flat" Classes.primary="{Binding !History}" Command="{Binding ShowWorking}" Content="{DynamicResource Text.RemoteSSH.Worktree}"/>
         <Button Grid.Column="1" Classes="flat" Classes.primary="{Binding History}" Command="{Binding ShowHistory}" Content="{DynamicResource Text.RemoteSSH.History}"/>
         <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding Branch}" TextTrimming="CharacterEllipsis" Margin="6,0"/>
-        <Button Grid.Column="3" Classes="flat" Command="{Binding Swap}" Content="{DynamicResource Text.RemoteSSH.Swap}" IsVisible="{Binding CanSwap}"/>
+        <Button Grid.Column="3" Classes="flat" Content="{DynamicResource Text.RemoteSSH.Refs}">
+          <Button.Flyout>
+            <Flyout>
+              <ScrollViewer MaxHeight="340" MaxWidth="560">
+                <SelectableTextBlock Text="{Binding References}" FontFamily="{DynamicResource Fonts.Monospace}"/>
+              </ScrollViewer>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
+        <Button Grid.Column="4" Classes="flat" Command="{Binding Swap}" Content="{DynamicResource Text.RemoteSSH.Swap}" IsVisible="{Binding CanSwap}"/>
       </Grid>
       <Grid Grid.Row="1" ColumnDefinitions="2*,6,3*">
         <Grid RowDefinitions="3*,2*" IsHitTestVisible="False">
@@ -66,7 +75,7 @@
                      Background="{DynamicResource Brush.Contents}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="rpc:Revision">
-                  <StackPanel>
+                  <StackPanel Background="Transparent" ContextRequested="OnCommitContextRequested">
                     <TextBlock Text="{Binding Subject}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Subject}"/>
                     <TextBlock Text="{Binding Description}" Foreground="{DynamicResource Brush.FG2}" FontSize="11"
                                TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Description}"/>

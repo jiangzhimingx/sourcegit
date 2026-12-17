@@ -52,9 +52,10 @@ public sealed partial class RepositorySession : IRepositorySession
         _git = candidate;
         _id = Guid.NewGuid().ToString("N");
         _write = q.Write;
-        _network = q.Network;
+        _network = q.Write && q.Network;
         _common = (await Run(["rev-parse", "--path-format=absolute", "--git-common-dir"], ct)).TrimEnd('\n');
         _gitDir = (await Run(["rev-parse", "--absolute-git-dir"], ct)).TrimEnd('\n');
+        _git.Identity = new RepositoryIdentity(root, _gitDir, _common);
         _timer = new Timer(_ =>
         {
             Interlocked.Increment(ref _epoch);
@@ -78,19 +79,21 @@ public sealed partial class RepositorySession : IRepositorySession
 
     private void Watch(string path)
     {
+        FileSystemWatcher watcher = null;
         try
         {
-            var watcher = new FileSystemWatcher(path) { IncludeSubdirectories = true };
-            _watchers.Add(watcher);
+            watcher = new FileSystemWatcher(path) { IncludeSubdirectories = true };
             watcher.Changed += OnChanged;
             watcher.Created += OnChanged;
             watcher.Deleted += OnChanged;
             watcher.Renamed += OnChanged;
             watcher.Error += (_, _) => Schedule();
             watcher.EnableRaisingEvents = true;
+            _watchers.Add(watcher);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
+            watcher?.Dispose();
             // The client periodically reconciles even when notifications are unavailable.
         }
     }
@@ -187,7 +190,7 @@ public sealed partial class RepositorySession : IRepositorySession
     {
         var right = Oid(q.Right);
         if (q.Left != null)
-            return new() { Changes = await GitChanges.CompareAsync("git", _git.Root, Oid(q.Left), right, q.Path, ct) };
+            return new() { Changes = await GitChanges.CompareAsync(_git, Oid(q.Left), right, q.Path, ct) };
         var raw = await Run(["diff-tree", "--root", "--no-commit-id", "--name-status", "-r", "-z", right], ct);
         return new() { Changes = GitChanges.Compare(raw) };
     }

@@ -159,6 +159,95 @@ class RemoteTests(unittest.TestCase):
         self.apply(self.plan("unstage", path="one", hunk=0))
         self.assertEqual(self.git("diff", "--cached"), "")
 
+    def test_rejected_hook(self):
+        self.open(True)
+        hook = self.root / ".git/hooks/commit-msg"
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o700)
+        self.file.write_text("edited")
+        self.git("add", "--", "one")
+        plan = self.plan("commit", message="blocked by hook")
+        self.apply(plan, error=True)
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.a)
+        self.assertIn("+edited", self.git("diff", "--cached"))
+        self.assertEqual(self.call("operation.status", operationId=plan["operationId"])["state"], "failed")
+
+    def test_lost_response(self):
+        self.open(True)
+        self.file.write_text("committing")
+        self.git("add", "--", "one")
+        plan = self.plan("commit", message="once")
+        params = dict(repoId=self.repo, operationId=plan["operationId"], ticket=plan["ticket"])
+        data = json.dumps(dict(jsonrpc="2.0", id="lost", method="working.apply", params=params)).encode()
+        self.s.process.stdin.write(f"Content-Length: {len(data)}\r\n\r\n".encode() + data)
+        self.s.process.stdin.close()
+        self.s.process.wait(timeout=15)
+        self.s = Session(SERVER, self.env)
+        self.addCleanup(self.s.close)
+        self.s.call("session.hello", version=1)
+        self.open(True)
+        self.assertEqual(self.call("operation.status", operationId=plan["operationId"])["state"], "succeeded")
+        self.apply(plan, error=True)
+        self.call("working.plan", action="commit", operationId=plan["operationId"], message="twice", error=True)
+        self.assertEqual(self.git("rev-list", "--count", "HEAD"), "2")
+
+    def test_no_index_write_on_preview(self):
+        self.file.write_text("1\n")
+        self.open(True)
+        preview = self.call("diff.open", path="one")
+        self.file.write_text("2\n")
+        self.assertEqual(self.plan("stage", path="one", expected=preview["fingerprint"], error=True)["code"], -32010)
+        self.assertEqual(self.git("diff", "--cached"), "")
+
+    def test_rename_and_symlink(self):
+        name = 'new\t -> "quoted"'
+        self.git("mv", "one", name)
+        (self.root / "link").symlink_to("/etc/hostname")
+        self.open(True)
+        change = next(x for x in self.call("repo.refresh")["changes"] if x["path"] == name)
+        self.assertEqual(change["originalPath"], "one")
+        self.assertIn("+/etc/hostname", self.call("diff.open", path="link")["text"])
+        self.apply(self.plan("unstage", path=name))
+        self.assertEqual(self.git("diff", "--cached"), "")
+
+    def test_pull_and_push(self):
+        bare = Path(self.folder.name) / "upstream"
+        self.git("init", "--bare", "-q", "-b", "main", str(bare))
+        self.git("remote", "add", "upstream", str(bare))
+        self.repo = self.s.call("repo.open", path=str(self.root), write=True, network=True)["repoId"]
+        self.apply(self.plan("push", target="upstream"))
+        self.assertEqual(self.git("--git-dir=" + str(bare), "rev-parse", "main"), self.a)
+        other = Path(self.folder.name) / "upstream-writer"
+        self.git("clone", "-q", str(bare), str(other))
+        self.git("-C", str(other), "-c", "user.name=Other", "-c", "user.email=other@example.invalid",
+                 "commit", "-qm", "from upstream", "--allow-empty")
+        self.git("-C", str(other), "push", "-q")
+        self.apply(self.plan("fetch", target="upstream"))
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.a)
+        self.apply(self.plan("pull", target="upstream"))
+        self.assertEqual(self.git("log", "-1", "--format=%s"), "from upstream")
+
+    def test_repository_replaced(self):
+        self.open(True)
+        self.root.rename(self.root.with_suffix(".old"))
+        self.root.mkdir()
+        self.git("init", "-q", "-b", "other")
+        self.call("repo.refresh", error=True)
+        self.call("history.page", error=True)
+
+    def test_empty_and_root_commit(self):
+        self.git("checkout", "-q", "--orphan", "fresh")
+        self.repo = self.s.call("repo.open", path=str(self.root), write=True)["repoId"]
+        self.apply(self.plan("unstage", path="one"))
+        self.assertEqual(self.git("diff", "--cached"), "")
+        self.assertIn("+first", self.call("diff.open", right=self.a, path="one")["text"])
+
+    def test_oversized_frame(self):
+        self.s.process.stdin.write(b"Content-Length: 4194305\r\n\r\n")
+        self.s.process.stdin.flush()
+        self.s.process.wait(timeout=5)
+        self.assertNotEqual(self.s.process.returncode, 0)
+
     def test_write(self):
         name = ":(glob)*"
         (self.root/name).write_text("chosen\n")

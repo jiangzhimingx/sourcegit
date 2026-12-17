@@ -8,6 +8,7 @@ namespace SourceGit.Core;
 // Arguments here are argv elements. A remote user can only select typed operations.
 internal sealed partial class Git(string root, string executable = "git")
 {
+    public RepositoryIdentity Identity { get; set; }
     public string Root { get; } = root;
     public static readonly UTF8Encoding Encoding = new(false, true);
 
@@ -27,7 +28,8 @@ internal sealed partial class Git(string root, string executable = "git")
             start.Environment.Remove(key);
         start.Environment.Remove("SSH_ASKPASS");
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
-        start.Environment["GIT_EDITOR"] = "false";
+        start.Environment["GIT_EDITOR"] = write && args.Contains("--continue") ? "true" : "false";
+        start.Environment["GIT_LFS_SKIP_SMUDGE"] = "1";
         start.Environment["GIT_NO_LAZY_FETCH"] = "1";
         start.Environment["LC_ALL"] = "C";
         start.ArgumentList.Add("--no-pager");
@@ -41,6 +43,7 @@ internal sealed partial class Git(string root, string executable = "git")
         foreach (var arg in args)
             start.ArgumentList.Add(arg);
 
+        Identity?.Verify();
         using var proc = Process.Start(start) ?? throw new RepositoryException("Cannot start Git.");
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         stop.CancelAfter(TimeSpan.FromMinutes(write ? 10 : 2));

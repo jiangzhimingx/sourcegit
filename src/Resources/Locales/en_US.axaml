@@ -812,6 +812,10 @@
   <x:String x:Key="Text.RenameBranch.Name" xml:space="preserve">New Name:</x:String>
   <x:String x:Key="Text.RenameBranch.Name.Placeholder" xml:space="preserve">Unique name for this branch</x:String>
   <x:String x:Key="Text.RenameBranch.Target" xml:space="preserve">Branch:</x:String>
+  <x:String x:Key="Text.RemoteSSH.HunkChanged" xml:space="preserve">The file has changed. Review the patch and choose a hunk again.</x:String>
+  <x:String x:Key="Text.RemoteSSH.Refs" xml:space="preserve">Branches, tags and stashes</x:String>
+  <x:String x:Key="Text.RemoteSSH.CompareWith" xml:space="preserve">Compare {0} → {1}</x:String>
+  <x:String x:Key="Text.RemoteSSH.Pin" xml:space="preserve">Select {0} for comparison</x:String>
   <x:String x:Key="Text.RemoteSSH.Changes" xml:space="preserve">{0} changed files</x:String>
   <x:String x:Key="Text.RemoteSSH.Compare" xml:space="preserve">Ctrl / ⌘ + click two commits to compare their snapshots.</x:String>
   <x:String x:Key="Text.RemoteSSH.Connect" xml:space="preserve">Connect</x:String>

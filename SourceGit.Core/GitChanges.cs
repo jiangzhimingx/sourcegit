@@ -40,7 +40,7 @@ public static class GitChanges
         return changes;
     }
 
-    public static async Task<List<Change>> CompareAsync(string gitPath, string root, string left, string right,
+    internal static async Task<List<Change>> CompareAsync(Git git, string left, string right,
         string path, CancellationToken ct)
     {
         var args = new List<string> { "diff", "--name-status", "--no-ext-diff", "--no-textconv", "-z" };
@@ -50,6 +50,6 @@ public static class GitChanges
         args.Add("--");
         if (!string.IsNullOrEmpty(path))
             args.Add(path);
-        return Compare(await new Git(root, gitPath).RunAsync([..args], ct));
+        return Compare(await git.RunAsync([..args], ct));
     }
 }

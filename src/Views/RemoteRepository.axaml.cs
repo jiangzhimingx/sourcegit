@@ -16,6 +16,26 @@ namespace SourceGit.Views
         {
             InitializeComponent();
         }
+
+        private void OnCommitContextRequested(object sender, ContextRequestedEventArgs e)
+        {
+            if (sender is not Control { DataContext: Contracts.Revision revision } row ||
+                DataContext is not ViewModels.RemoteRepository vm)
+                return;
+
+            var menu = new ContextMenu();
+            var select = new MenuItem { Header = App.Text("RemoteSSH.Pin", revision.ShortId) };
+            select.Click += (_, _) => vm.CompareBase = revision;
+            menu.Items.Add(select);
+            if (vm.CompareBase != null && vm.CompareBase.Oid != revision.Oid)
+            {
+                var compare = new MenuItem { Header = App.Text("RemoteSSH.CompareWith", vm.CompareBase.ShortId, revision.ShortId) };
+                compare.Click += (_, _) => vm.CompareWithBase(revision);
+                menu.Items.Add(compare);
+            }
+            menu.Open(row);
+            e.Handled = true;
+        }
     }
 
     public class RemoteDiff : TextEditor

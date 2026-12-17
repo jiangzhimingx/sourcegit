@@ -816,6 +816,10 @@
   <x:String x:Key="Text.RenameBranch.Name" xml:space="preserve">新的名称 ：</x:String>
   <x:String x:Key="Text.RenameBranch.Name.Placeholder" xml:space="preserve">新的分支名不能与现有分支名相同</x:String>
   <x:String x:Key="Text.RenameBranch.Target" xml:space="preserve">分支 ：</x:String>
+  <x:String x:Key="Text.RemoteSSH.HunkChanged" xml:space="preserve">文件已变化，请检查补丁并重新选择区块。</x:String>
+  <x:String x:Key="Text.RemoteSSH.Refs" xml:space="preserve">分支、标签与储藏</x:String>
+  <x:String x:Key="Text.RemoteSSH.CompareWith" xml:space="preserve">对比 {0} → {1}</x:String>
+  <x:String x:Key="Text.RemoteSSH.Pin" xml:space="preserve">选择 {0} 作为对比起点</x:String>
   <x:String x:Key="Text.RemoteSSH.Changes" xml:space="preserve">{0} 个变更文件</x:String>
   <x:String x:Key="Text.RemoteSSH.Compare" xml:space="preserve">按住 Ctrl / ⌘ 点击两个提交，对比两个版本之间的全部变更。</x:String>
   <x:String x:Key="Text.RemoteSSH.Connect" xml:space="preserve">连接</x:String>

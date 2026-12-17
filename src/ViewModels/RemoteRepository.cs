@@ -56,6 +56,9 @@ namespace SourceGit.ViewModels
         [ObservableProperty] public partial bool HasHunks { get; private set; }
         [ObservableProperty] public partial string Details { get; private set; }
 
+        [ObservableProperty] public partial string References { get; private set; }
+        public Revision CompareBase { get; set; }
+
         public AvaloniaList<Revision> Commits { get; } = [];
         public AvaloniaList<Revision> Selection { get; } = [];
 
@@ -89,6 +92,12 @@ namespace SourceGit.ViewModels
                 return;
             }
 
+            if (_previous != (Host, Root))
+            {
+                Message = Search = null;
+                Amend = false;
+                _previous = (Host, Root);
+            }
             ConnectingOrConnected = true;
             _lifetime = new CancellationTokenSource();
             var lifetime = _lifetime;
@@ -170,6 +179,11 @@ namespace SourceGit.ViewModels
             _node.Name = "Remote SSH";
             _repoId = null;
             _info = null;
+            CompareBase = null;
+            Details = References = null;
+            SelectedFile = null;
+            Action = Target = null;
+            Actions = Targets = null;
             Selection.Clear();
             Commits.Clear();
             Files = null;
@@ -211,6 +225,7 @@ namespace SourceGit.ViewModels
         private void Update(Reply info)
         {
             _info = info;
+            References = string.Join('\n', info.Branches.Concat(info.Tags).Concat(info.Stashes).Concat(info.Remotes));
             var access = App.Text(CanWrite ? "RemoteSSH.Writable" : "RemoteSSH.ReadOnly");
             Branch = $"{info.Branch}   ·   {info.State}   ·   {access}";
             List<string> actions = [];
@@ -319,6 +334,14 @@ namespace SourceGit.ViewModels
             await CompareAsync(new Query { Left = left, Right = latest.Oid }, !CanSwap);
         }
 
+        public void CompareWithBase(Revision revision)
+        {
+            if (!History || CompareBase == null || revision == null)
+                return;
+            CanSwap = true;
+            _ = ReadAsync(() => CompareAsync(new Query { Left = CompareBase.Oid, Right = revision.Oid }, false));
+        }
+
         public void Swap()
         {
             var query = _comparison;
@@ -348,21 +371,30 @@ namespace SourceGit.ViewModels
         private void DisplayFiles(List<RemoteFile> files)
         {
             var selected = SelectedFile;
+            var previous = _expected;
+            var hunk = SelectedHunk;
+            _changingFile = true;
             Files = files;
             SelectedFile = files.Find(x => x.Change.Path == selected?.Change.Path && x.Staged == selected.Staged) ?? files.FirstOrDefault();
-            if (selected == SelectedFile)
+            _changingFile = false;
+            PreviewFile(selected == SelectedFile ? previous : null, hunk);
+        }
+
+        partial void OnSelectedFileChanged(RemoteFile value)
+        {
+            if (!_changingFile)
                 PreviewFile();
         }
 
-        partial void OnSelectedFileChanged(RemoteFile value) => PreviewFile();
-
-        private void PreviewFile()
+        private void PreviewFile(string previous = null, int hunk = 0)
         {
             var version = ++_version;
             var file = SelectedFile;
             CanStage = HasHunks = false;
             CanBlame = file != null && !History && file.Change.Worktree != "?";
             _expected = null;
+            if (previous == null)
+                Preview = "";
             if (file == null || !Connected)
             {
                 Preview = Details ?? "";
@@ -382,8 +414,23 @@ namespace SourceGit.ViewModels
                 var hunks = result.Text.Split('\n').Where(x => x.StartsWith("@@ ", StringComparison.Ordinal)).ToArray();
                 HasHunks = CanStage && hunks.Length > 0 && (file.Staged ? file.Change.Index : file.Change.Worktree) == "M";
                 Hunks = [App.Text("RemoteSSH.Whole"), .. hunks];
-                SelectedHunk = 0;
+                if (previous != null && hunk > 0 && previous != result.Fingerprint)
+                {
+                    SelectedHunk = -1;
+                    CanStage = false;
+                    Error = App.Text("RemoteSSH.HunkChanged");
+                }
+                else
+                {
+                    SelectedHunk = previous == result.Fingerprint && hunk > 0 ? hunk : 0;
+                }
             });
+        }
+
+        partial void OnSelectedHunkChanged(int value)
+        {
+            if (HasHunks && value >= 0 && !History && CanWrite && _expected != null)
+                CanStage = true;
         }
 
         public void Blame()
@@ -501,7 +548,11 @@ namespace SourceGit.ViewModels
             catch (Exception e)
             {
                 if (lifetime == _lifetime && !_closed)
+                {
+                    if (e is RepositoryException { Code: -32001 })
+                        Stop();
                     Error = e.Message + UnknownOperation();
+                }
             }
         }
 
@@ -539,6 +590,8 @@ namespace SourceGit.ViewModels
         private bool _closed;
         private bool _dirty;
         private bool _changingSelection;
+        private bool _changingFile;
+        private (string Host, string Path) _previous;
         private (string Host, string Path, string Id)? _unresolved;
     }
 }
