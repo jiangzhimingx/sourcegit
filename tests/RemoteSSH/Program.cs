@@ -5,7 +5,7 @@ using SourceGit.RemoteClient;
 using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
 var ct = timeout.Token;
 var path = args[0];
-var opts = new SshOptions(args[1], Install: true, ServerDirectory: args[2]);
+var opts = new SshOptions(args[1], Install: true, ServerDirectory: args.Length > 2 ? args[2] : null);
 
 async Task<string> CheckAsync(IRepositorySession session)
 {

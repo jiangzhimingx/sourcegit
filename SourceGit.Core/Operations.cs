@@ -116,11 +116,22 @@ public sealed partial class RepositorySession
             var change = info.Changes.Find(x => x.Path == q.Path);
             if (change == null || !(unstage ? change.IsStaged : change.IsUnstaged))
                 throw Stale();
+            if (change.IsUnmerged && (unstage || q.Hunk != null))
+                throw Invalid();
+            CheckScope(change.Path, info.Changes);
+            if (change.OriginalPath != null)
+                CheckScope(change.OriginalPath, info.Changes);
+
             var diff = await DiffAsync(new() { Path = q.Path, Staged = unstage }, ct);
             if (q.Expected != null && q.Expected != diff.Fingerprint)
                 throw Stale();
             proof += diff.Fingerprint;
             description += "\n" + change.Label;
+            if (change.IsUnmerged)
+            {
+                description += "\nMark this conflict as resolved using the working tree.";
+                proof += Hash(await Run(["diff", "--ours", "--full-index", "--no-ext-diff", "--no-textconv", "--", q.Path], ct));
+            }
             if (q.Hunk is int hunk)
             {
                 if ((unstage ? change.Index : change.Worktree) != "M" || change.OriginalPath != null)
@@ -158,10 +169,32 @@ public sealed partial class RepositorySession
                 proof += Hash(await Run(["diff", "--binary", "--no-ext-diff", "--no-textconv"], ct));
                 var args = ActionArguments(action, target, info);
                 description = $"[{info.Branch}] git {string.Join(' ', args)}";
+                if (action is "stash-apply" or "stash-pop")
+                    description += "\n" + info.Stashes.First(x => x.Split(' ')[0] == target);
+                if (action is "fetch" or "pull" or "push")
+                {
+                    string[] remoteArgs = action == "push" ? ["remote", "get-url", "--push", "--all", target] :
+                        ["remote", "get-url", "--all", target];
+                    var destinations = await Run(remoteArgs, ct);
+                    proof += Hash(destinations);
+                    foreach (var url in destinations.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                        description += "\n" + Git.Redact(url.Split('?', '#')[0]);
+                }
                 command = new(args);
             }
         }
         return (proof, command, description);
+    }
+
+    // Even with --literal-pathspecs, Git recursively matches a directory and may
+    // remove a tracked ancestor when adding a child. Never widen a one-file ticket.
+    private void CheckScope(string path, List<Change> changes)
+    {
+        bool Overlaps(string other) => other != null &&
+            (other.StartsWith(path + "/", StringComparison.Ordinal) || path.StartsWith(other + "/", StringComparison.Ordinal));
+        if (Directory.Exists(Path.Combine(_git.Root, path)) ||
+            changes.Any(x => Overlaps(x.Path) || Overlaps(x.OriginalPath)))
+            throw new RepositoryException("File/directory conflict or nested repository. Resolve it on the server.");
     }
 
     private string[] ActionArguments(string action, string target, Reply info)

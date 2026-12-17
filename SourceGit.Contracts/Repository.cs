@@ -1,9 +1,9 @@
 namespace SourceGit.Contracts;
 
-public sealed record Change(string Path, string Index, string Worktree, string OriginalPath = null)
+public sealed record Change(string Path, string Index, string Worktree, string OriginalPath = null, bool IsUnmerged = false)
 {
-    public bool IsStaged => Index is not (" " or "?" or "." or "");
-    public bool IsUnstaged => Worktree is not (" " or "." or "");
+    public bool IsStaged => !IsUnmerged && Index is not (" " or "?" or "." or "");
+    public bool IsUnstaged => IsUnmerged || Worktree is not (" " or "." or "");
     public string Label => $"{Index}{Worktree}  {Display(OriginalPath)}{(OriginalPath == null ? "" : " → ")}{Display(Path)}";
 
     private static string Display(string path) => path?.Replace("\n", "↵").Replace("\t", "⇥").Replace("\r", "␍");

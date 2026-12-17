@@ -49,7 +49,7 @@ jobs:
           - runtime: osx-x64
             os: macos-15-intel
           - runtime: osx-arm64
-            os: macos-15
+            os: macos-latest
           - runtime: linux-x64
             os: ubuntu-22.04
           - runtime: linux-arm64
@@ -76,6 +76,24 @@ jobs:
           done
           echo "VERSION=$(cat VERSION)" >> "$GITHUB_ENV"
           dotnet publish src/SourceGit.csproj -c Release -r "$RUNTIME" -o build/SourceGit
+      - name: Verify desktop architecture and embedded binaries
+        run: |
+          app=build/SourceGit/SourceGit
+          file "$app"
+          case "$RUNTIME" in
+            osx-arm64) lipo "$app" -verify_arch arm64 ;;
+            osx-x64) lipo "$app" -verify_arch x86_64 ;;
+            linux-x64) readelf -h "$app" | grep -i 'X86-64' ;;
+            linux-arm64) readelf -h "$app" | grep -i 'AArch64' ;;
+          esac
+          python3 - <<'PY'
+          from pathlib import Path
+          app = Path("build/SourceGit/SourceGit").read_bytes()
+          for runtime in ("linux-x64", "linux-arm64"):
+              binary = (Path("servers") / runtime / "sourcegit-server").read_bytes()
+              if not binary or binary not in app:
+                  raise SystemExit(f"Missing or altered {runtime} server")
+          PY
       - name: Package macOS app and verify ad hoc signature
         if: runner.os == 'macOS'
         run: ./build/scripts/package.osx-app.sh

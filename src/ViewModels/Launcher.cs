@@ -182,12 +182,7 @@ namespace SourceGit.ViewModels
             var toIdx = Pages.IndexOf(to);
             Pages.Move(fromIdx, toIdx);
 
-            _activeWorkspace.Repositories.Clear();
-            foreach (var p in Pages)
-            {
-                if (p.Data is Repository r)
-                    _activeWorkspace.Repositories.Add(r.FullPath);
-            }
+            RebuildWorkspace();
 
             _ignoreIndexChange = false;
             ActivePage = from;
@@ -364,12 +359,7 @@ namespace SourceGit.ViewModels
                 page.Data = repo;
             }
 
-            _activeWorkspace.Repositories.Clear();
-            foreach (var p in Pages)
-            {
-                if (p.Data is Repository r)
-                    _activeWorkspace.Repositories.Add(r.FullPath);
-            }
+            RebuildWorkspace();
 
             if (_activePage == page)
                 PostActivePageChanged();
@@ -439,8 +429,19 @@ namespace SourceGit.ViewModels
             var page = new LauncherPage(node, repo);
             var idxOfOwner = Pages.IndexOf(ownerPage);
             Pages.Insert(idxOfOwner + 1, page);
-            _activeWorkspace.Repositories.Insert(idxOfOwner + 1, normalizedPath);
+            // Welcome and Remote SSH tabs have no entry in the local workspace.
+            RebuildWorkspace();
             ActivePage = page;
+        }
+
+        private void RebuildWorkspace()
+        {
+            _activeWorkspace.Repositories.Clear();
+            foreach (var p in Pages)
+            {
+                if (p.Data is Repository r)
+                    _activeWorkspace.Repositories.Add(r.FullPath);
+            }
         }
 
         private void DispatchNotification(Models.Notification notification)

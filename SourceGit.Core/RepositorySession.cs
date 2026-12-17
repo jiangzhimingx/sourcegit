@@ -115,6 +115,7 @@ public sealed partial class RepositorySession : IRepositorySession
     private async Task<Reply> RefreshAsync(CancellationToken ct)
     {
         var status = await StatusAsync(ct);
+        var stashes = await Run(["stash", "list", "--format=%gd %H %s", "-100"], ct);
         var records = status.Split('\0');
         var branch = records.First(x => x.StartsWith("# branch.head ", StringComparison.Ordinal))[14..];
         var head = records.First(x => x.StartsWith("# branch.oid ", StringComparison.Ordinal))[13..];
@@ -131,8 +132,8 @@ public sealed partial class RepositorySession : IRepositorySession
             Branches = refs.Where(x => !x.StartsWith("refs/tags/", StringComparison.Ordinal)).ToArray(),
             Tags = refs.Where(x => x.StartsWith("refs/tags/", StringComparison.Ordinal)).ToArray(),
             Remotes = Lines(await Run(["remote"], ct)),
-            Stashes = Lines(await Run(["stash", "list", "--format=%gd %s", "-100"], ct)),
-            Fingerprint = Hash(status)
+            Stashes = Lines(stashes),
+            Fingerprint = Hash(status + stashes)
         };
     }
 

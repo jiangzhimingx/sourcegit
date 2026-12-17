@@ -35,7 +35,7 @@ public static class GitChanges
                 continue;
             var values = line.Split(' ', fields);
             var xy = values[1].Replace('.', ' ');
-            changes.Add(new(values[^1], xy[..1], xy[1..], line[0] == '2' ? entries[++i] : null));
+            changes.Add(new(values[^1], xy[..1], xy[1..], line[0] == '2' ? entries[++i] : null, line[0] == 'u'));
         }
         return changes;
     }

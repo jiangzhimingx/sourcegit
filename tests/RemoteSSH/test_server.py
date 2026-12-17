@@ -235,6 +235,73 @@ class RemoteTests(unittest.TestCase):
         self.call("repo.refresh", error=True)
         self.call("history.page", error=True)
 
+    def test_conflict_stages(self):
+        self.git("switch", "-qc", "other")
+        self.file.write_text("other")
+        self.git("commit", "-qam", "other")
+        self.git("switch", "-q", "main")
+        self.file.write_text("main")
+        self.git("commit", "-qam", "main")
+        merge = subprocess.run(["git", "merge", "other"], env=self.env, cwd=self.root, stdout=subprocess.PIPE)
+        self.assertEqual(merge.returncode, 1)
+        before = self.git("ls-files", "-u")
+        self.open(True)
+        self.plan("unstage", path="one", error=True)
+        self.plan("stage", path="one", hunk=0, error=True)
+        self.assertEqual(self.git("ls-files", "-u"), before)
+        self.file.write_text("resolved")
+        self.apply(self.plan("stage", path="one"))
+        self.assertEqual(self.git("ls-files", "-u"), "")
+
+    def test_push_destination_changed(self):
+        old = Path(self.folder.name) / "old"
+        new = Path(self.folder.name) / "new"
+        for path in (old, new):
+            self.git("init", "--bare", "-q", "-b", "main", str(path))
+        self.git("remote", "add", "origin", str(old))
+        self.repo = self.s.call("repo.open", path=str(self.root), write=True, network=True)["repoId"]
+        plan = self.plan("push", target="origin")
+        self.git("remote", "set-url", "--push", "origin", str(new))
+        self.apply(plan, error=True)
+        self.assertEqual(self.git("--git-dir=" + str(new), "branch", "--list"), "")
+
+    def test_stash_identity(self):
+        for value in ("first stash", "second stash", "top stash"):
+            self.file.write_text(value)
+            self.git("stash", "push", "-qm", value)
+        self.open(True)
+        plan = self.plan("stash-pop", target="stash@{1}")
+        self.git("stash", "drop", "-q", "stash@{1}")
+        self.apply(plan, error=True)
+        self.assertEqual(self.file.read_text(), "first\n")
+        self.assertIn("first stash", self.git("stash", "list"))
+
+    def test_hook_output(self):
+        self.open(True)
+        hook = self.root / ".git/hooks/post-commit"
+        hook.write_text("#!/bin/sh\nprintf '\\377' >&2\n")
+        hook.chmod(0o700)
+        self.file.write_text("write succeeds")
+        self.git("add", "--", "one")
+        plan = self.plan("commit", message="ok")
+        self.apply(plan)
+        self.assertEqual(self.git("log", "-1", "--format=%s"), "ok")
+        self.assertEqual(self.call("operation.status", operationId=plan["operationId"])["state"], "succeeded")
+
+    def test_file_directory_collision(self):
+        self.file.unlink()
+        self.file.mkdir()
+        (self.file / "private").write_text("do not stage")
+        self.open(True)
+        self.plan("stage", path="one", error=True)
+        self.plan("stage", path="one/private", error=True)
+        self.assertEqual(self.git("diff", "--cached"), "")
+        self.git("add", "-A")
+        before = self.git("diff", "--cached")
+        self.plan("unstage", path="one", error=True)
+        self.plan("unstage", path="one/private", error=True)
+        self.assertEqual(self.git("diff", "--cached"), before)
+
     def test_empty_and_root_commit(self):
         self.git("checkout", "-q", "--orphan", "fresh")
         self.repo = self.s.call("repo.open", path=str(self.root), write=True)["repoId"]

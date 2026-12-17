@@ -82,6 +82,13 @@ internal sealed partial class Git(string root, string executable = "git")
             using var output = new MemoryStream();
             while (await stream.ReadAsync(buffer, stop.Token) is var length && length > 0)
             {
+                // Even when a hook is noisy or uses a legacy encoding, drain both pipes and
+                // determine the outcome from Git's exit code. Never kill an in-flight write for a preview limit.
+                if (write)
+                {
+                    output.Write(buffer, 0, Math.Min(length, limit - (int)output.Length));
+                    continue;
+                }
                 if (output.Length + length > limit)
                 {
                     Kill();
@@ -89,6 +96,8 @@ internal sealed partial class Git(string root, string executable = "git")
                 }
                 output.Write(buffer, 0, length);
             }
+            if (write)
+                return System.Text.Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length);
             try { return Encoding.GetString(output.GetBuffer(), 0, (int)output.Length); }
             catch (DecoderFallbackException) { throw new RepositoryException("Non-UTF-8 data cannot be represented safely."); }
         }

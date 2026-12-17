@@ -371,13 +371,12 @@ namespace SourceGit.ViewModels
         private void DisplayFiles(List<RemoteFile> files)
         {
             var selected = SelectedFile;
-            var previous = _expected;
-            var hunk = SelectedHunk;
+
             _changingFile = true;
             Files = files;
             SelectedFile = files.Find(x => x.Change.Path == selected?.Change.Path && x.Staged == selected.Staged) ?? files.FirstOrDefault();
             _changingFile = false;
-            PreviewFile(selected == SelectedFile ? previous : null, hunk);
+            PreviewFile(selected != null && selected.Change.Path == SelectedFile?.Change.Path && selected.Staged == SelectedFile.Staged);
         }
 
         partial void OnSelectedFileChanged(RemoteFile value)
@@ -386,15 +385,18 @@ namespace SourceGit.ViewModels
                 PreviewFile();
         }
 
-        private void PreviewFile(string previous = null, int hunk = 0)
+        private void PreviewFile(bool keepSelection = false)
         {
             var version = ++_version;
             var file = SelectedFile;
             CanStage = HasHunks = false;
             CanBlame = file != null && !History && file.Change.Worktree != "?";
-            _expected = null;
-            if (previous == null)
+            if (!keepSelection)
+            {
+                _expected = null;
+                _hunkChoice = 0;
                 Preview = "";
+            }
             if (file == null || !Connected)
             {
                 Preview = Details ?? "";
@@ -408,29 +410,36 @@ namespace SourceGit.ViewModels
                 if (version != _version)
                     return;
                 Preview = result.Text;
+                if (_hunkChoice != 0 && _expected != result.Fingerprint)
+                    _hunkChoice = -1;
                 _expected = result.Fingerprint;
-                CanStage = CanWrite && !History;
-                StageLabel = App.Text(file.Staged ? "WorkingCopy.Staged.Unstage" : "WorkingCopy.Unstaged.Stage");
+                StageLabel = file.Change.IsUnmerged ? App.Text("RemoteSSH.Resolve") :
+                    App.Text(file.Staged ? "WorkingCopy.Staged.Unstage" : "WorkingCopy.Unstaged.Stage");
                 var hunks = result.Text.Split('\n').Where(x => x.StartsWith("@@ ", StringComparison.Ordinal)).ToArray();
-                HasHunks = CanStage && hunks.Length > 0 && (file.Staged ? file.Change.Index : file.Change.Worktree) == "M";
-                Hunks = [App.Text("RemoteSSH.Whole"), .. hunks];
-                if (previous != null && hunk > 0 && previous != result.Fingerprint)
-                {
-                    SelectedHunk = -1;
-                    CanStage = false;
+                var allowHunks = !file.Change.IsUnmerged && file.Change.OriginalPath == null &&
+                    (file.Staged ? file.Change.Index : file.Change.Worktree) == "M" && hunks.Length > 0;
+
+                // Rebinding ComboBox.ItemsSource can publish transient SelectedIndex changes.
+                // Preserve the reviewed choice separately, including an invalidated selection.
+                _changingHunks = true;
+                HasHunks = CanWrite && !History && (allowHunks || _hunkChoice < 0);
+                Hunks = allowHunks ? [App.Text("RemoteSSH.Whole"), .. hunks] : [App.Text("RemoteSSH.Whole")];
+                SelectedHunk = _hunkChoice;
+                _changingHunks = false;
+                CanStage = CanWrite && !History && _hunkChoice >= 0;
+                if (_hunkChoice < 0)
                     Error = App.Text("RemoteSSH.HunkChanged");
-                }
-                else
-                {
-                    SelectedHunk = previous == result.Fingerprint && hunk > 0 ? hunk : 0;
-                }
             });
         }
 
         partial void OnSelectedHunkChanged(int value)
         {
-            if (HasHunks && value >= 0 && !History && CanWrite && _expected != null)
-                CanStage = true;
+            if (_changingHunks || !HasHunks || History || !CanWrite || _expected == null)
+                return;
+            _hunkChoice = value;
+            CanStage = value >= 0;
+            if (CanStage && Error == App.Text("RemoteSSH.HunkChanged"))
+                Error = "";
         }
 
         public void Blame()
@@ -445,7 +454,7 @@ namespace SourceGit.ViewModels
             });
         }
 
-        public void Diff() => PreviewFile();
+        public void Diff() => PreviewFile(true);
 
         public void Stage()
         {
@@ -454,7 +463,7 @@ namespace SourceGit.ViewModels
                 {
                     Action = SelectedFile.Staged ? "unstage" : "stage",
                     Path = SelectedFile.Change.Path,
-                    Hunk = HasHunks && SelectedHunk > 0 ? SelectedHunk - 1 : null,
+                    Hunk = _hunkChoice > 0 ? _hunkChoice - 1 : null,
                     Expected = _expected,
                 });
         }
@@ -591,6 +600,8 @@ namespace SourceGit.ViewModels
         private bool _dirty;
         private bool _changingSelection;
         private bool _changingFile;
+        private bool _changingHunks;
+        private int _hunkChoice;
         private (string Host, string Path) _previous;
         private (string Host, string Path, string Id)? _unresolved;
     }

@@ -58,7 +58,7 @@ ForceCommand export HOME={base}; exec /bin/sh -c "$SSH_ORIGINAL_COMMAND"
     git("init", "-q", "-b", "main")
     git("config", "user.name", "Test")
     git("config", "user.email", "test@example.invalid")
-    for text in ("old", "new"):
+    for text in ("old", "middle", "new"):
         (repo / "file").write_text(text + "\n")
         git("add", ".")
         git("commit", "-qm", text)
@@ -67,9 +67,13 @@ ForceCommand export HOME={base}; exec /bin/sh -c "$SSH_ORIGINAL_COMMAND"
         time.sleep(0.3)
         subprocess.check_call(["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
                                "test-sourcegit", "uname -sm"], env=env)
-        subprocess.check_call(["dotnet", "run", "--project", "tests/RemoteSSH/Smoke.csproj", "--no-restore",
-                               "--", repo, "test-sourcegit", base / "servers"], env=env)
+        if "SOURCEGIT_TEST_CLIENT" in env:
+            subprocess.check_call([env["SOURCEGIT_TEST_CLIENT"], repo, "test-sourcegit"], env=env)
+        else:
+            subprocess.check_call(["dotnet", "run", "--project", "tests/RemoteSSH/Smoke.csproj", "--no-restore",
+                                   "--", repo, "test-sourcegit", base / "servers"], env=env)
         if len(sys.argv) > 2:
+            git("init", "-q", "nested")
             home = dict(env, HOME=folder, XDG_CONFIG_HOME=folder, XDG_CACHE_HOME=folder)
             subprocess.check_call(["dotnet", "tests/RemoteSSH.Desktop/bin/Debug/net10.0/Smoke.Desktop.dll",
                                    "test-sourcegit", repo, *sys.argv[2:]], env=home)
