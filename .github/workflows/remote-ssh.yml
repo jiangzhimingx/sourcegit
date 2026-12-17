@@ -48,8 +48,10 @@ jobs:
         include:
           - runtime: osx-x64
             os: macos-15-intel
+          # Xcode and .NET Native AOT support both macOS targets on this host.
+          # This keeps packaging available when GitHub has no arm64 runners.
           - runtime: osx-arm64
-            os: macos-latest
+            os: macos-15-intel
           - runtime: linux-x64
             os: ubuntu-22.04
           - runtime: linux-arm64
