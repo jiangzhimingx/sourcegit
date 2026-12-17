@@ -10,6 +10,7 @@
         <ResourceInclude Source="/Resources/Icons.axaml"/>
         <ResourceInclude Source="/Resources/Fonts.axaml"/>
         <ResourceInclude Source="/Resources/Themes.axaml"/>
+        <ResourceInclude Source="/Resources/Locales/en_US.axaml"/>
       </ResourceDictionary.MergedDictionaries>
 
       <ResourceInclude x:Key="ca_ES" Source="/Resources/Locales/ca_ES.axaml"/>

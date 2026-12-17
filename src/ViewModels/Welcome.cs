@@ -177,6 +177,11 @@ namespace SourceGit.ViewModels
                 activePage.Popup = new OpenLocalRepository(activePage.Node.Id, null);
         }
 
+        public void OpenSSH()
+        {
+            App.GetLauncher().OpenSSH();
+        }
+
         public void OpenTerminal()
         {
             if (!Preferences.Instance.IsGitConfigured())

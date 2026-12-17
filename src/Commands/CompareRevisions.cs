@@ -1,94 +1,48 @@
 ﻿using System.Collections.Generic;
-using System.Diagnostics;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace SourceGit.Commands
 {
-    public partial class CompareRevisions : Command
+    public class CompareRevisions : Command
     {
-        [GeneratedRegex(@"^([MADT])\s+(.+)$")]
-        private static partial Regex REG_FORMAT();
-        [GeneratedRegex(@"^([CR])[0-9]{0,4}\s+(.+)$")]
-        private static partial Regex REG_RENAME_FORMAT();
-
-        public CompareRevisions(string repo, string start, string end)
+        public CompareRevisions(string repo, string start, string end, string path = null)
         {
             WorkingDirectory = repo;
             Context = repo;
-
             var based = string.IsNullOrEmpty(start) ? "-R" : start;
-            Args = $"diff --name-status {based} {end}";
-        }
-
-        public CompareRevisions(string repo, string start, string end, string path)
-        {
-            WorkingDirectory = repo;
-            Context = repo;
-
-            var based = string.IsNullOrEmpty(start) ? "-R" : start;
-            Args = $"diff --name-status {based} {end} -- {path.Quoted()}";
+            Args = $"diff --name-status -z {based} {end} --";
+            if (!string.IsNullOrEmpty(path))
+                Args += $" {path.Quoted()}";
         }
 
         public async Task<List<Models.Change>> ReadAsync()
         {
             var changes = new List<Models.Change>();
-            try
+            var result = await ReadToEndAsync().ConfigureAwait(false);
+            if (!result.IsSuccess)
             {
-                using var proc = new Process();
-                proc.StartInfo = CreateGitStartInfo(true);
-                proc.Start();
+                if (RaiseError && !CancellationToken.IsCancellationRequested)
+                    RaiseException(result.StdErr);
+                return changes;
+            }
 
-                while (await proc.StandardOutput.ReadLineAsync().ConfigureAwait(false) is { } line)
+            foreach (var entry in Core.GitChanges.Compare(result.StdOut))
+            {
+                var state = entry.Index switch
                 {
-                    var match = REG_FORMAT().Match(line);
-                    if (!match.Success)
-                    {
-                        match = REG_RENAME_FORMAT().Match(line);
-                        if (match.Success)
-                        {
-                            var type = match.Groups[1].Value;
-                            var renamed = new Models.Change() { Path = match.Groups[2].Value };
-                            renamed.Set(type == "R" ? Models.ChangeState.Renamed : Models.ChangeState.Copied);
-                            changes.Add(renamed);
-                        }
-
-                        continue;
-                    }
-
-                    var change = new Models.Change() { Path = match.Groups[2].Value };
-                    var status = match.Groups[1].Value;
-
-                    switch (status[0])
-                    {
-                        case 'M':
-                            change.Set(Models.ChangeState.Modified);
-                            changes.Add(change);
-                            break;
-                        case 'A':
-                            change.Set(Models.ChangeState.Added);
-                            changes.Add(change);
-                            break;
-                        case 'D':
-                            change.Set(Models.ChangeState.Deleted);
-                            changes.Add(change);
-                            break;
-                        case 'T':
-                            change.Set(Models.ChangeState.TypeChanged);
-                            changes.Add(change);
-                            break;
-                    }
-                }
-
-                await proc.WaitForExitAsync().ConfigureAwait(false);
-
-                changes.Sort((l, r) => Models.NumericSort.Compare(l.Path, r.Path));
-            }
-            catch
-            {
-                //ignore changes;
+                    "M" => Models.ChangeState.Modified,
+                    "A" => Models.ChangeState.Added,
+                    "D" => Models.ChangeState.Deleted,
+                    "T" => Models.ChangeState.TypeChanged,
+                    "R" => Models.ChangeState.Renamed,
+                    "C" => Models.ChangeState.Copied,
+                    _ => Models.ChangeState.None,
+                };
+                if (state != Models.ChangeState.None)
+                    changes.Add(new Models.Change { Index = state, Path = entry.Path, OriginalPath = entry.OriginalPath ?? "" });
             }
 
+            changes.Sort((l, r) => Models.NumericSort.Compare(l.Path, r.Path));
             return changes;
         }
     }

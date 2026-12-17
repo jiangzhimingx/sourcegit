@@ -5,6 +5,7 @@
 		<File Path=".github/workflows/format-check.yml"/>
 		<File Path=".github/workflows/localization-check.yml"/>
 		<File Path=".github/workflows/package.yml"/>
+		<File Path=".github/workflows/remote-ssh.yml"/>
 		<File Path=".github/workflows/release.yml"/>
 	</Folder>
 
@@ -71,4 +72,9 @@
 		<File Path="THIRD-PARTY-LICENSES.md"/>
 		<File Path="TRANSLATION.md"/>
 	</Folder>
+	<Project Path="SourceGit.Contracts/SourceGit.Contracts.csproj" />
+	<Project Path="SourceGit.Core/SourceGit.Core.csproj" />
+	<Project Path="SourceGit.Protocol/SourceGit.Protocol.csproj" />
+	<Project Path="SourceGit.RemoteClient/SourceGit.RemoteClient.csproj" />
+	<Project Path="SourceGit.Server/SourceGit.Server.csproj" />
 </Solution>

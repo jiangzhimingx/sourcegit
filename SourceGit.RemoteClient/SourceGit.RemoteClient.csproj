@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../servers/linux-x64/sourcegit-server" LogicalName="server.linux-x64" Condition="Exists('../servers/linux-x64/sourcegit-server')" />
+    <EmbeddedResource Include="../servers/linux-arm64/sourcegit-server" LogicalName="server.linux-arm64" Condition="Exists('../servers/linux-arm64/sourcegit-server')" />
+    <ProjectReference Include="../SourceGit.Protocol/SourceGit.Protocol.csproj" />
+  </ItemGroup>
+</Project>

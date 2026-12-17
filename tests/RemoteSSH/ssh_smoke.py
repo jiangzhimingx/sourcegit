@@ -1,0 +1,76 @@
+"""Isolated loopback sshd. Run as a normal user with an absolute Native AOT server path."""
+import getpass
+import os
+import platform
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+with tempfile.TemporaryDirectory() as folder:
+    base = Path(folder)
+    rid = {"aarch64": "linux-arm64", "x86_64": "linux-x64"}[platform.machine()]
+    server = base / "servers" / rid / "sourcegit-server"
+    server.parent.mkdir(parents=True)
+    shutil.copyfile(sys.argv[1], server)
+    repo = base / "remote repo 测试 '$"
+    repo.mkdir()
+    for name in ("host", "client"):
+        subprocess.check_call(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", base / name])
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+
+    (base / "known_hosts").write_text(f"[127.0.0.1]:{port} " + (base / "host.pub").read_text())
+    (base / "sshd_config").write_text(f"""ListenAddress 127.0.0.1
+Port {port}
+HostKey {base}/host
+AuthorizedKeysFile {base}/client.pub
+StrictModes no
+PidFile {base}/sshd.pid
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AuthenticationMethods publickey
+DisableForwarding yes
+PermitTTY no
+AllowUsers {getpass.getuser()}
+ForceCommand export HOME={base}; exec /bin/sh -c "$SSH_ORIGINAL_COMMAND"
+""")
+    (base / "ssh_config").write_text(f"""Host test-sourcegit
+  HostName 127.0.0.1
+  Port {port}
+  IdentityFile {base}/client
+  IdentitiesOnly yes
+  UserKnownHostsFile {base}/known_hosts
+""")
+    wrapper = base / "ssh"
+    wrapper.write_text(f'#!/bin/sh\nexec /usr/bin/ssh -F {base}/ssh_config "$@"\n')
+    wrapper.chmod(0o700)
+    env = dict(os.environ, PATH=folder + os.pathsep + os.environ["PATH"])
+
+    def git(*args):
+        subprocess.check_call(["git", *args], cwd=repo)
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.name", "Test")
+    git("config", "user.email", "test@example.invalid")
+    for text in ("old", "new"):
+        (repo / "file").write_text(text + "\n")
+        git("add", ".")
+        git("commit", "-qm", text)
+    process = subprocess.Popen(["/usr/sbin/sshd", "-D", "-e", "-f", base / "sshd_config"])
+    try:
+        time.sleep(0.3)
+        subprocess.check_call(["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+                               "test-sourcegit", "uname -sm"], env=env)
+        subprocess.check_call(["dotnet", "run", "--project", "tests/RemoteSSH/Smoke.csproj", "--no-restore",
+                               "--", repo, "test-sourcegit", base / "servers"], env=env)
+        subprocess.check_call(["python3", "tests/RemoteSSH/test_server.py", "ssh", "-T", "-o", "BatchMode=yes",
+                               "-o", "StrictHostKeyChecking=yes", "test-sourcegit", sys.argv[1], "--stdio"], env=env)
+    finally:
+        process.terminate()
+        process.wait(timeout=5)

@@ -1,0 +1,30 @@
+digraph RemoteSSH {
+  graph [bgcolor="#ffffff",fontname="Noto Sans CJK SC",fontsize=14,rankdir=TB,nodesep=.65,ranksep=.43,pad=.15,compound=true]
+  node [shape=box,style="rounded,filled",fontname="Noto Sans CJK SC",fontsize=13,margin=".20,.12",color="#9cb3c6",fillcolor="white",fontcolor="#102d46"]
+  edge [fontname="Noto Sans CJK SC",fontsize=11,color="#456783",fontcolor="#224665",arrowsize=.7]
+  subgraph cluster_client {
+    label="本地电脑  ·  SourceGit 桌面进程";labelloc=t;labeljust=l;style="rounded,filled";color="#c8d9ea";fillcolor="#f3f7fb";margin=18
+    ui [label="Avalonia 界面\n历史图、Diff、操作确认",fillcolor="#163a59",fontcolor=white,color="#163a59"]
+    session [label="仓库会话接口\n按仓库选择实现"]
+    local [label="本地 Core\n本机 Git 和工作目录"]
+    proxy [label="RemoteClient\n会话、流控、重连"]
+    ui -> session [label="  调用业务方法"]
+    session -> local [label="  进程内调用"]
+    session -> proxy [label="  远程调用"]
+    {rank=same;local;proxy}
+  }
+  subgraph cluster_host {
+    label="开发服务器\n普通 SSH 用户";labelloc=t;labeljust=r;style="rounded,filled";color="#acdace";fillcolor="#eef9f6";margin=18
+    server [label="SourceGit.Server\n协议校验、能力和会话",fillcolor="#126458",fontcolor=white,color="#126458"]
+    engine [label="服务端 Core\n状态、操作队列、监听"]
+    git [label="服务器 Git\n索引、引用、钩子"]
+    work [label="服务器工作目录\n文件与 Git 元数据"]
+    server -> engine [label="  进程内调用"]
+    engine -> git [label="  启动子进程"]
+    engine -> work [label="  监听并按需访问"]
+    {rank=same;git;work}
+  }
+  proxy -> server [dir=both,color="#116b60",penwidth=1.7,label="  OpenSSH 无终端会话\n  请求、响应、事件和分块"]
+  upstream [label="Git 托管平台  ·  origin 等",style="rounded,dashed",color="#6b7c8e"]
+  git -> upstream [label="  服务器凭据  ·  按需访问",style=dashed]
+}

@@ -45,3 +45,6 @@ SourceGit.app/
 build.command
 src/Properties/launchSettings.json
 *.lscache
+
+# Native server artifacts embedded by the Remote SSH workflow
+/servers/

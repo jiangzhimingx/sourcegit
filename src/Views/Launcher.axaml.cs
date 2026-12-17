@@ -173,7 +173,7 @@ namespace SourceGit.Views
             {
                 if (vm.ActivePage.Data is ViewModels.Repository repo)
                     Native.OS.OpenTerminal(repo.FullPath);
-                else
+                else if (vm.ActivePage.Data is ViewModels.Welcome)
                     ViewModels.Welcome.Instance.OpenTerminal();
 
                 e.Handled = true;
@@ -305,6 +305,12 @@ namespace SourceGit.Views
                 {
                     repo.RefreshAll();
                     e.Handled = true;
+                    return;
+                }
+                else if (vm.ActivePage.Data is ViewModels.RemoteRepository remote)
+                {
+                    e.Handled = true;
+                    remote.Refresh();
                     return;
                 }
                 else if (vm.ActivePage.Data is ViewModels.Welcome welcome)

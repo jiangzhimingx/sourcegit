@@ -812,6 +812,32 @@
   <x:String x:Key="Text.RenameBranch.Name" xml:space="preserve">New Name:</x:String>
   <x:String x:Key="Text.RenameBranch.Name.Placeholder" xml:space="preserve">Unique name for this branch</x:String>
   <x:String x:Key="Text.RenameBranch.Target" xml:space="preserve">Branch:</x:String>
+  <x:String x:Key="Text.RemoteSSH.Changes" xml:space="preserve">{0} changed files</x:String>
+  <x:String x:Key="Text.RemoteSSH.Compare" xml:space="preserve">Ctrl / ⌘ + click two commits to compare their snapshots.</x:String>
+  <x:String x:Key="Text.RemoteSSH.Connect" xml:space="preserve">Connect</x:String>
+  <x:String x:Key="Text.RemoteSSH.Disconnect" xml:space="preserve">Disconnect</x:String>
+  <x:String x:Key="Text.RemoteSSH.Find" xml:space="preserve">Search</x:String>
+  <x:String x:Key="Text.RemoteSSH.Hint" xml:space="preserve">Use an SSH alias or user@host. Verify the host key and set up key-based login in your terminal first. Configure the port, key and jump host in ~/.ssh/config.</x:String>
+  <x:String x:Key="Text.RemoteSSH.History" xml:space="preserve">History</x:String>
+  <x:String x:Key="Text.RemoteSSH.Host" xml:space="preserve">SSH host</x:String>
+  <x:String x:Key="Text.RemoteSSH.Install" xml:space="preserve">Install or update the server in ~/.sourcegit-server if needed</x:String>
+  <x:String x:Key="Text.RemoteSSH.Invalid" xml:space="preserve">Enter an SSH host and an absolute repository path.</x:String>
+  <x:String x:Key="Text.RemoteSSH.More" xml:space="preserve">Load more</x:String>
+  <x:String x:Key="Text.RemoteSSH.Name" xml:space="preserve">New branch or tag name</x:String>
+  <x:String x:Key="Text.RemoteSSH.Network" xml:space="preserve">Allow fetch, pull and push using credentials on the server</x:String>
+  <x:String x:Key="Text.RemoteSSH.Open" xml:space="preserve">Open a repository over SSH</x:String>
+  <x:String x:Key="Text.RemoteSSH.Pending" xml:space="preserve">Operation {0} has no confirmed outcome. Reconnect to the same repository and verify before retrying.</x:String>
+  <x:String x:Key="Text.RemoteSSH.ReadOnly" xml:space="preserve">Read only</x:String>
+  <x:String x:Key="Text.RemoteSSH.Refresh" xml:space="preserve">Refresh</x:String>
+  <x:String x:Key="Text.RemoteSSH.Root" xml:space="preserve">Absolute path to the repository on Linux</x:String>
+  <x:String x:Key="Text.RemoteSSH.Run" xml:space="preserve">Review operation…</x:String>
+  <x:String x:Key="Text.RemoteSSH.Search" xml:space="preserve">Search commit messages</x:String>
+  <x:String x:Key="Text.RemoteSSH.Swap" xml:space="preserve">Swap revisions</x:String>
+  <x:String x:Key="Text.RemoteSSH.Trust" xml:space="preserve">Open only trusted repositories. Git can run configured filters and hooks. SourceGit starts the server over SSH for this tab only.</x:String>
+  <x:String x:Key="Text.RemoteSSH.Whole" xml:space="preserve">Entire file</x:String>
+  <x:String x:Key="Text.RemoteSSH.Worktree" xml:space="preserve">Working tree</x:String>
+  <x:String x:Key="Text.RemoteSSH.Writable" xml:space="preserve">Read and write</x:String>
+  <x:String x:Key="Text.RemoteSSH.Write" xml:space="preserve">Allow changes to this working tree and repository</x:String>
   <x:String x:Key="Text.Repository.Abort" xml:space="preserve">ABORT</x:String>
   <x:String x:Key="Text.Repository.AutoFetching" xml:space="preserve">Auto fetching changes from remotes...</x:String>
   <x:String x:Key="Text.Repository.BranchSort" xml:space="preserve">Sort</x:String>

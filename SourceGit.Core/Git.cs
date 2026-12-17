@@ -1,0 +1,102 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.RegularExpressions;
+using SourceGit.Contracts;
+
+namespace SourceGit.Core;
+
+// Arguments here are argv elements. A remote user can only select typed operations.
+internal sealed partial class Git(string root, string executable = "git")
+{
+    public string Root { get; } = root;
+    public static readonly UTF8Encoding Encoding = new(false, true);
+
+    public async Task<string> RunAsync(string[] args, CancellationToken ct, string input = null,
+        bool diffExit = false, bool write = false)
+    {
+        var start = new ProcessStartInfo(executable)
+        {
+            WorkingDirectory = Root,
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        foreach (var key in start.Environment.Keys.Where(x => x.StartsWith("GIT_", StringComparison.Ordinal)).ToList())
+            start.Environment.Remove(key);
+        start.Environment.Remove("SSH_ASKPASS");
+        start.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        start.Environment["GIT_EDITOR"] = "false";
+        start.Environment["GIT_NO_LAZY_FETCH"] = "1";
+        start.Environment["LC_ALL"] = "C";
+        start.ArgumentList.Add("--no-pager");
+        start.ArgumentList.Add("--literal-pathspecs");
+        if (!write)
+        {
+            start.ArgumentList.Add("--no-optional-locks");
+            start.ArgumentList.Add("-c");
+            start.ArgumentList.Add("core.fsmonitor=false");
+        }
+        foreach (var arg in args)
+            start.ArgumentList.Add(arg);
+
+        using var proc = Process.Start(start) ?? throw new RepositoryException("Cannot start Git.");
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        stop.CancelAfter(TimeSpan.FromMinutes(write ? 10 : 2));
+        void Kill()
+        {
+            try { proc.Kill(true); }
+            catch (InvalidOperationException) { }
+            catch (System.ComponentModel.Win32Exception) { }
+        }
+        using var registration = stop.Token.Register(Kill);
+        var stdout = ReadAsync(proc.StandardOutput.BaseStream, 8 * 1024 * 1024);
+        var stderr = ReadAsync(proc.StandardError.BaseStream, 128 * 1024);
+        try
+        {
+            if (input != null)
+                await proc.StandardInput.BaseStream.WriteAsync(Encoding.GetBytes(input), stop.Token);
+            proc.StandardInput.Close();
+            await Task.WhenAll(stdout, stderr, proc.WaitForExitAsync(stop.Token));
+            stop.Token.ThrowIfCancellationRequested();
+            if (proc.ExitCode != 0 && !(diffExit && proc.ExitCode == 1))
+            {
+                var reason = Redact(await stderr);
+                throw new RepositoryException(reason.Length == 0 ? $"Git failed ({proc.ExitCode})" : reason);
+            }
+            return await stdout;
+        }
+        catch
+        {
+            Kill();
+            throw;
+        }
+
+        async Task<string> ReadAsync(Stream stream, int limit)
+        {
+            var buffer = new byte[16384];
+            using var output = new MemoryStream();
+            while (await stream.ReadAsync(buffer, stop.Token) is var length && length > 0)
+            {
+                if (output.Length + length > limit)
+                {
+                    Kill();
+                    throw new RepositoryException("Git output exceeds the preview limit.", -32030);
+                }
+                output.Write(buffer, 0, length);
+            }
+            try { return Encoding.GetString(output.GetBuffer(), 0, (int)output.Length); }
+            catch (DecoderFallbackException) { throw new RepositoryException("Non-UTF-8 data cannot be represented safely."); }
+        }
+    }
+
+    public static string Redact(string text)
+    {
+        var safe = Credentials().Replace(text.Trim(), "$1[hidden]@");
+        return safe[..Math.Min(2048, safe.Length)];
+    }
+
+    [GeneratedRegex(@"([a-zA-Z]+://)[^\s/]*@")]
+    private static partial Regex Credentials();
+}

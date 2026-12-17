@@ -163,6 +163,17 @@ namespace SourceGit.ViewModels
             ActivePage = page;
         }
 
+        public void OpenSSH()
+        {
+            if (_activePage is not { Data: Welcome, Popup: null })
+                AddNewTab();
+
+            var node = new RepositoryNode { Id = Guid.NewGuid().ToString(), Name = "Remote SSH", IsRepository = true };
+            _activePage.Node = node;
+            _activePage.Data = new RemoteRepository(node);
+            PostActivePageChanged();
+        }
+
         public void MoveTab(LauncherPage from, LauncherPage to)
         {
             _ignoreIndexChange = true;
@@ -207,20 +218,15 @@ namespace SourceGit.ViewModels
             if (Pages.Count == 1)
             {
                 var last = Pages[0];
-                if (last.Data is Repository repo)
+                if (last.Data is Repository or RemoteRepository)
                 {
                     _activeWorkspace.Repositories.Clear();
                     _activeWorkspace.ActiveIdx = 0;
-
-                    if (last.Node.IsUnmanaged)
-                        last.Node.SaveMinimalInfo(repo.GitDir);
-                    repo.Close();
+                    CloseRepositoryInTab(last, false);
 
                     Welcome.Instance.ClearSearchFilter();
                     last.Node = new RepositoryNode() { Id = Guid.NewGuid().ToString() };
                     last.Data = Welcome.Instance;
-                    last.Popup?.Cleanup();
-                    last.Popup = null;
 
                     PostActivePageChanged();
                     GC.Collect();
@@ -497,7 +503,9 @@ namespace SourceGit.ViewModels
 
         private void CloseRepositoryInTab(LauncherPage page, bool removeFromWorkspace = true)
         {
-            if (page.Data is Repository repo)
+            if (page.Data is RemoteRepository remote)
+                remote.Close();
+            else if (page.Data is Repository repo)
             {
                 if (removeFromWorkspace)
                     _activeWorkspace.Repositories.Remove(repo.FullPath);

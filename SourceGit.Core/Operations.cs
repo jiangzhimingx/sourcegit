@@ -1,0 +1,207 @@
+using SourceGit.Contracts;
+
+namespace SourceGit.Core;
+
+public sealed partial class RepositorySession
+{
+    private sealed record Command(string[] Args, string Input = null);
+    private sealed record Plan(Query Request, string Ticket, string Snapshot, Command Command, DateTime Expires);
+    private Plan _pending;
+
+    private static RepositoryException Stale() => new("Repository changed. Refresh and review the changes again.", -32010);
+    private static RepositoryException Invalid() => new("Invalid action, target or repository state.", -32602);
+
+    private string Journal(string id)
+    {
+        if (!Guid.TryParseExact(id, "D", out var operation))
+            throw Invalid();
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!Path.IsPathFullyQualified(home))
+            throw new RepositoryException("Missing home directory for operation status.");
+        var folder = Path.Combine(home, ".sourcegit-server", "operations", Hash(_common));
+        Directory.CreateDirectory(folder);
+        return Path.Combine(folder, operation.ToString("N"));
+    }
+
+    private static void Record(string path, string state)
+    {
+        var temporary = path + ".tmp";
+        using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            file.Write(Git.Encoding.GetBytes(state));
+            file.Flush(true);
+        }
+        File.Move(temporary, path, true);
+    }
+
+    private Reply CheckOperation(Query q)
+    {
+        var file = Journal(q.OperationId);
+        var state = File.Exists(file) ? File.ReadAllText(file) : "unknown";
+        return new() { State = state, OperationId = q.OperationId };
+    }
+
+    private async Task<Reply> PlanAsync(Query q, CancellationToken ct)
+    {
+        _pending = null;
+        if (File.Exists(Journal(q.OperationId)))
+            throw new RepositoryException("This operation has already been submitted.", -32012);
+
+        var (snapshot, command, description) = await PrepareAsync(q, ct);
+        var ticket = Guid.NewGuid().ToString("N");
+        _pending = new(q, ticket, snapshot, command, DateTime.UtcNow.AddMinutes(2));
+        return new() { Ticket = ticket, OperationId = q.OperationId, Text = description };
+    }
+
+    private async Task<Reply> ApplyAsync(Query q, CancellationToken ct)
+    {
+        var plan = _pending;
+        _pending = null;
+        if (plan == null || plan.Ticket != q.Ticket || plan.Request.OperationId != q.OperationId || plan.Expires < DateTime.UtcNow)
+            throw Stale();
+
+        string file = Journal(q.OperationId);
+        FileStream gate;
+        try
+        {
+            gate = File.Open(Path.Combine(Path.GetDirectoryName(file), "repository.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        }
+        catch (IOException)
+        {
+            throw new RepositoryException("Another SourceGit session is writing to this repository.", -32013);
+        }
+        using (gate)
+        {
+            if (File.Exists(file))
+                throw new RepositoryException("Already submitted. Check operation status.", -32012);
+            var (snapshot, _, _) = await PrepareAsync(plan.Request, ct);
+            if (plan.Snapshot != snapshot)
+                throw Stale();
+
+            // Never replay a write after lost output. A running record without a final state needs reconciliation.
+            Record(file, "running");
+            try
+            {
+                await _git.RunAsync(plan.Command.Args, ct, plan.Command.Input, write: true);
+            }
+            catch (RepositoryException)
+            {
+                Record(file, "failed");
+                throw;
+            }
+            Record(file, "succeeded");
+            Schedule();
+            return new() { OperationId = q.OperationId, State = "succeeded" };
+        }
+    }
+
+    private async Task<(string Snapshot, Command Command, string Description)> PrepareAsync(Query q, CancellationToken ct)
+    {
+        var info = await RefreshAsync(ct);
+        var state = info.State;
+        var action = q.Action;
+        var target = q.Target;
+        if (q.Message?.Length > 65536 || q.Message?.Contains('\0') == true ||
+            target?.Length > 256 || target?.StartsWith('-') == true || target?.Any(char.IsControl) == true)
+            throw Invalid();
+        if (state != "ready" && action is not ("stage" or "unstage" or "continue" or "abort" or "skip" or "commit"))
+            throw Invalid();
+
+        var proof = info.Fingerprint + state + Hash(await Run(["ls-files", "--stage", "-z"], ct));
+        var description = $"{info.Branch} · {action}";
+        Command command;
+        if (action is "stage" or "unstage")
+        {
+            var unstage = action == "unstage";
+            var change = info.Changes.Find(x => x.Path == q.Path);
+            if (change == null || !(unstage ? change.IsStaged : change.IsUnstaged))
+                throw Stale();
+            var diff = await DiffAsync(new() { Path = q.Path, Staged = unstage }, ct);
+            if (q.Expected != null && q.Expected != diff.Fingerprint)
+                throw Stale();
+            proof += diff.Fingerprint;
+            description += "\n" + change.Label;
+            if (q.Hunk is int hunk)
+            {
+                if ((unstage ? change.Index : change.Worktree) != "M" || change.OriginalPath != null)
+                    throw Invalid();
+                var patch = SelectHunk(diff.Text, hunk);
+                string[] args = unstage ? ["apply", "--cached", "--reverse"] : ["apply", "--cached"];
+                await _git.RunAsync([..args, "--check"], ct, patch);
+                command = new(args, patch);
+                description += $"\n@@ {hunk + 1}";
+            }
+            else
+            {
+                var paths = q.Path + '\0';
+                if (change.OriginalPath != null && (unstage ? change.Index : change.Worktree) == "R")
+                    paths += change.OriginalPath + '\0';
+                string[] args = !unstage ? ["add", "-A"] :
+                    info.Head == "(initial)" ? ["rm", "--cached"] : ["restore", "--staged"];
+                command = new([..args, "--pathspec-from-file=-", "--pathspec-file-nul"], paths);
+            }
+        }
+        else
+        {
+            if (q.Expected != null && q.Expected != info.Fingerprint)
+                throw Stale();
+            proof += Hash(await Run(["for-each-ref", "--format=%(refname) %(objectname)"], ct));
+            if (action is "commit" or "amend")
+            {
+                if (string.IsNullOrWhiteSpace(q.Message))
+                    throw new RepositoryException("Enter a commit message.");
+                description += "\n" + q.Message + "\n\n" + string.Join('\n', info.Changes.Where(x => x.IsStaged).Select(x => x.Label));
+                command = new(action == "commit" ? ["commit", "-F", "-"] : ["commit", "--amend", "-F", "-"], q.Message);
+            }
+            else
+            {
+                proof += Hash(await Run(["diff", "--binary", "--no-ext-diff", "--no-textconv"], ct));
+                var args = ActionArguments(action, target, info);
+                description = $"[{info.Branch}] git {string.Join(' ', args)}";
+                command = new(args);
+            }
+        }
+        return (proof, command, description);
+    }
+
+    private string[] ActionArguments(string action, string target, Reply info)
+    {
+        switch (action)
+        {
+            case "switch" when info.Branches.Contains($"refs/heads/{target}"):
+                return ["switch", "--no-guess", target];
+            case "branch" or "tag" when !string.IsNullOrWhiteSpace(target):
+                return [action, "--", target];
+            case "merge" or "rebase" when info.Branches.Contains(target) || info.Tags.Contains(target):
+                return action == "merge" ? ["merge", "--no-edit", target] : ["rebase", target];
+            case "cherry-pick" or "revert":
+                return [action, "--no-edit", Oid(target)];
+            case "stash":
+                return ["stash", "push"];
+            case "stash-pop" or "stash-apply" when info.Stashes.Any(x => x.Split(' ')[0] == target):
+                return ["stash", action[6..], target];
+            case "fetch" or "pull" or "push" when _network && info.Remotes.Contains(target) && !target.Contains('/'):
+                if (action == "fetch")
+                    return ["fetch", "--no-recurse-submodules", target];
+                if (!info.Branches.Contains($"refs/heads/{info.Branch}"))
+                    throw Invalid();
+                return action == "pull" ? ["pull", "--ff-only", "--no-recurse-submodules", target, $"refs/heads/{info.Branch}"] :
+                    ["push", "--no-recurse-submodules", target, $"HEAD:refs/heads/{info.Branch}"];
+            case "continue" or "abort" or "skip" when info.State is "rebase" or "merge" or "revert" or "cherry-pick" or "am":
+                if (action == "skip" && info.State == "merge")
+                    throw Invalid();
+                return [info.State, "--" + action];
+            default:
+                throw Invalid();
+        }
+    }
+
+    private static string SelectHunk(string diff, int index)
+    {
+        var parts = diff.Split("\n@@ ", StringSplitOptions.None);
+        if (index < 0 || index >= parts.Length - 1 || parts[0].Contains("\nold mode ", StringComparison.Ordinal) ||
+            diff.Contains("\ndiff --git ", StringComparison.Ordinal))
+            throw Invalid();
+        return parts[0] + "\n@@ " + parts[index + 1] + (index < parts.Length - 2 ? "\n" : "");
+    }
+}

@@ -19,6 +19,16 @@
           <DataTemplate DataType="vm:Welcome">
             <v:WelcomeToolbar/>
           </DataTemplate>
+          <DataTemplate DataType="vm:RemoteRepository">
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="12,0" ColumnSpacing="12">
+              <TextBlock Classes="bold" Text="Remote SSH" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="1" Text="{Binding Location}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+              <Button Grid.Column="2" Classes="flat" Command="{Binding Refresh}" IsVisible="{Binding Connected}"
+                      IsEnabled="{Binding !Busy}" Content="{DynamicResource Text.RemoteSSH.Refresh}"/>
+              <Button Grid.Column="3" Classes="flat" Command="{Binding Disconnect}" IsVisible="{Binding ConnectingOrConnected}"
+                      IsEnabled="{Binding !Writing}" Content="{DynamicResource Text.RemoteSSH.Disconnect}"/>
+            </Grid>
+          </DataTemplate>
 
           <DataTemplate DataType="vm:Repository">
             <v:RepositoryToolbar/>
@@ -61,6 +71,10 @@
                 </MultiBinding>
               </v:Repository.IsNormalSidebarVisible>
             </v:Repository>
+          </DataTemplate>
+          <DataTemplate DataType="vm:RemoteRepository">
+            <v:RemoteRepository Margin="4,0,4,4" Background="{DynamicResource Brush.Window}" CornerRadius="8"
+                                BorderBrush="{DynamicResource Brush.Border0}" BorderThickness="1"/>
           </DataTemplate>
         </ContentControl.DataTemplates>
       </ContentControl>

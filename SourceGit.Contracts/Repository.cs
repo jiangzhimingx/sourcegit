@@ -1,0 +1,71 @@
+namespace SourceGit.Contracts;
+
+public sealed record Change(string Path, string Index, string Worktree, string OriginalPath = null)
+{
+    public bool IsStaged => Index is not (" " or "?" or "." or "");
+    public bool IsUnstaged => Worktree is not (" " or "." or "");
+    public string Label => $"{Index}{Worktree}  {Display(OriginalPath)}{(OriginalPath == null ? "" : " → ")}{Display(Path)}";
+
+    private static string Display(string path) => path?.Replace("\n", "↵").Replace("\t", "⇥").Replace("\r", "␍");
+}
+
+public sealed record Revision(string Oid, string Parents, string Subject, string Author, string Date, string Refs)
+{
+    public string ShortId => Oid[..Math.Min(10, Oid.Length)];
+    public string Description => $"{ShortId}   {Author}   {Date}   {Refs}";
+}
+
+public sealed record Query
+{
+    public int Version { get; init; }
+    public string RepoId { get; init; }
+    public string Path { get; init; }
+    public string Left { get; init; }
+    public string Right { get; init; }
+    public bool Staged { get; init; }
+    public bool Write { get; init; }
+    public bool Network { get; init; }
+    public int Offset { get; init; }
+    public string Search { get; init; }
+    public string Action { get; init; }
+    public string Target { get; init; }
+    public string Message { get; init; }
+    public string OperationId { get; init; }
+    public string Ticket { get; init; }
+    public string Expected { get; init; }
+    public int? Hunk { get; init; }
+}
+
+public sealed record Reply
+{
+    public int Version { get; init; }
+    public string RepoId { get; init; }
+    public string Root { get; init; }
+    public string Branch { get; init; }
+    public string Head { get; init; }
+    public string State { get; init; }
+    public string Text { get; init; }
+    public string Ticket { get; init; }
+    public string OperationId { get; init; }
+    public string Fingerprint { get; init; }
+    public List<Change> Changes { get; init; }
+    public List<Revision> Commits { get; init; }
+    public string[] Branches { get; init; }
+    public string[] Remotes { get; init; }
+    public string[] Tags { get; init; }
+    public string[] Stashes { get; init; }
+    public string[] Capabilities { get; init; }
+    public long Epoch { get; init; }
+    public bool More { get; init; }
+}
+
+public interface IRepositorySession : IAsyncDisposable
+{
+    event Action Changed;
+    Task<Reply> CallAsync(string method, Query query, CancellationToken cancellation = default);
+}
+
+public sealed class RepositoryException(string message, int code = -32020) : Exception(message)
+{
+    public int Code { get; } = code;
+}
