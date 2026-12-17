@@ -27,28 +27,30 @@ APPIMAGETOOL_URL=https://github.com/AppImage/appimagetool/releases/download/cont
 
 cd build
 
-if [[ ! -f "appimagetool" ]]; then
-    curl --fail -o appimagetool -L "$APPIMAGETOOL_URL"
-    chmod +x appimagetool
-fi
-
 rm -f SourceGit/{*.dbg,*.pdb}
 chmod 755 -R SourceGit
 
-mkdir -p SourceGit.AppDir/opt SourceGit.AppDir/usr/share/{metainfo,applications}
+if [[ ${1:-} != --deb-only ]]; then
+    if [[ ! -f "appimagetool" ]]; then
+        curl --fail -o appimagetool -L "$APPIMAGETOOL_URL"
+        chmod +x appimagetool
+    fi
 
-cp -r SourceGit SourceGit.AppDir/opt/sourcegit
-desktop-file-install resources/_common/applications/sourcegit.desktop --dir SourceGit.AppDir/usr/share/applications \
-    --set-icon com.sourcegit_scm.SourceGit --set-key=Exec --set-value=AppRun
-mv SourceGit.AppDir/usr/share/applications/{sourcegit,com.sourcegit_scm.SourceGit}.desktop
-cp resources/_common/icons/sourcegit.png SourceGit.AppDir/com.sourcegit_scm.SourceGit.png
-ln -rsf SourceGit.AppDir/opt/sourcegit/sourcegit SourceGit.AppDir/AppRun
-ln -rsf SourceGit.AppDir/usr/share/applications/com.sourcegit_scm.SourceGit.desktop SourceGit.AppDir
-cp resources/appimage/sourcegit.appdata.xml SourceGit.AppDir/usr/share/metainfo/com.sourcegit_scm.SourceGit.appdata.xml
+    mkdir -p SourceGit.AppDir/opt SourceGit.AppDir/usr/share/{metainfo,applications}
 
-ARCH="$appimage_arch" ./appimagetool -v \
-    -u "gh-releases-zsync|sourcegit-org|sourcegit|latest|sourcegit-*.linux.$arch.AppImage.zsync" \
-    SourceGit.AppDir "sourcegit-$VERSION.linux.$arch.AppImage"
+    cp -r SourceGit SourceGit.AppDir/opt/sourcegit
+    desktop-file-install resources/_common/applications/sourcegit.desktop --dir SourceGit.AppDir/usr/share/applications \
+        --set-icon com.sourcegit_scm.SourceGit --set-key=Exec --set-value=AppRun
+    mv SourceGit.AppDir/usr/share/applications/{sourcegit,com.sourcegit_scm.SourceGit}.desktop
+    cp resources/_common/icons/sourcegit.png SourceGit.AppDir/com.sourcegit_scm.SourceGit.png
+    ln -rsf SourceGit.AppDir/opt/sourcegit/sourcegit SourceGit.AppDir/AppRun
+    ln -rsf SourceGit.AppDir/usr/share/applications/com.sourcegit_scm.SourceGit.desktop SourceGit.AppDir
+    cp resources/appimage/sourcegit.appdata.xml SourceGit.AppDir/usr/share/metainfo/com.sourcegit_scm.SourceGit.appdata.xml
+
+    ARCH="$appimage_arch" ./appimagetool -v \
+        -u "gh-releases-zsync|sourcegit-org|sourcegit|latest|sourcegit-*.linux.$arch.AppImage.zsync" \
+        SourceGit.AppDir "sourcegit-$VERSION.linux.$arch.AppImage"
+fi
 
 mkdir -p resources/deb/opt/sourcegit resources/deb/usr/bin resources/deb/usr/share/{applications,icons}
 cp -f SourceGit/* resources/deb/opt/sourcegit
@@ -75,6 +77,8 @@ sed -i -e "s/^Version:.*/Version: $VERSION/" \
 
 # Build deb package with gzip compression
 dpkg-deb -Zgzip --root-owner-group --build resources/deb "sourcegit_$VERSION-1_$arch.deb"
+
+[[ ${1:-} != --deb-only ]] || exit 0
 
 rpmbuild -bb --target="$target" resources/rpm/SPECS/build.spec --define "_topdir $(pwd)/resources/rpm" --define "_version $VERSION"
 mv "resources/rpm/RPMS/$target/sourcegit-$VERSION-1.$target.rpm" ./

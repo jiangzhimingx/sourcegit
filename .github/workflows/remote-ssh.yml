@@ -1,0 +1,108 @@
+name: Package Remote SSH
+on:
+  push:
+    branches: [feature/remote-ssh]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    name: Test and publish ${{ matrix.runtime }} server
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runtime: linux-x64
+            os: ubuntu-22.04
+          - runtime: linux-arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish Native AOT server
+        run: |
+          dotnet publish SourceGit.Server/SourceGit.Server.csproj -r ${{ matrix.runtime }} -c Release -p:PublishAot=true -o out
+          mkdir server
+          cp out/SourceGit.Server server/sourcegit-server
+          (cd server && sha256sum sourcegit-server > SHA256SUMS)
+      - name: Test the published server
+        run: python3 tests/RemoteSSH/test_server.py "$PWD/server/sourcegit-server"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.runtime }}
+          path: server/
+          if-no-files-found: error
+
+  desktop:
+    name: Package ${{ matrix.runtime }}
+    needs: server
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runtime: osx-x64
+            os: macos-15-intel
+          - runtime: osx-arm64
+            os: macos-15
+          - runtime: linux-x64
+            os: ubuntu-22.04
+          - runtime: linux-arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    env:
+      RUNTIME: ${{ matrix.runtime }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: linux-*
+          path: servers
+      - name: Verify both embedded servers and publish
+        run: |
+          for rid in linux-x64 linux-arm64; do
+            (cd "servers/$rid" && shasum -a 256 -c SHA256SUMS)
+          done
+          echo "VERSION=$(cat VERSION)" >> "$GITHUB_ENV"
+          dotnet publish src/SourceGit.csproj -c Release -r "$RUNTIME" -o build/SourceGit
+      - name: Package macOS app and verify ad hoc signature
+        if: runner.os == 'macOS'
+        run: ./build/scripts/package.osx-app.sh
+      - name: Package Linux archive and Debian package
+        if: runner.os == 'Linux'
+        run: |
+          mv build/SourceGit/{SourceGit,sourcegit}
+          ./build/scripts/package.linux.sh --deb-only
+          tar -C build -czf "build/sourcegit_$VERSION.$RUNTIME.tar.gz" SourceGit
+      - name: Check package contents
+        run: |
+          cd build
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            unzip -tq sourcegit_*.zip
+            shasum -a 256 sourcegit_*.zip > SHA256SUMS
+          else
+            tar -tzf sourcegit_*.tar.gz | grep '^SourceGit/sourcegit$'
+            dpkg-deb -I sourcegit_*.deb
+            shasum -a 256 sourcegit_*.tar.gz sourcegit_*.deb > SHA256SUMS
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sourcegit-remote-ssh-${{ matrix.runtime }}
+          path: |
+            build/sourcegit_*.zip
+            build/sourcegit_*.tar.gz
+            build/sourcegit_*.deb
+            build/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
