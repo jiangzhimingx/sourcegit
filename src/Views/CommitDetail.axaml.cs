@@ -353,7 +353,12 @@ namespace SourceGit.Views
         private void OnChangeContextRequested(object sender, ContextRequestedEventArgs e)
         {
             if (sender is Grid { DataContext: Models.Change change } grid)
-                CreateChangeContextMenu(change)?.Open(grid);
+            {
+                if (DataContext is ViewModels.CommitDetail { Repository.IsLocal: false })
+                    RemoteMenus.Files(grid, [change]);
+                else
+                    CreateChangeContextMenu(change)?.Open(grid);
+            }
             e.Handled = true;
         }
 

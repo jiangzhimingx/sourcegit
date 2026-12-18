@@ -12,6 +12,9 @@ namespace SourceGit.ViewModels
 {
     public class Histories : ObservableObject
     {
+        public RemoteRepository Remote => _repo.Remote;
+        public bool IsLocal => _repo.IsLocal;
+
         public bool IsLoading
         {
             get => _isLoading;
@@ -217,7 +220,7 @@ namespace SourceGit.ViewModels
 
         public bool IsOpenAsStandaloneVisible
         {
-            get => DetailContext is CommitDetail or RevisionCompare;
+            get => IsLocal && DetailContext is CommitDetail or RevisionCompare;
         }
 
         public bool IsCollapseDetails
@@ -256,6 +259,9 @@ namespace SourceGit.ViewModels
 
         public Models.BisectState UpdateBisectInfo()
         {
+            if (!IsLocal)
+                return default;
+
             var test = Path.Combine(_repo.GitDir, "BISECT_START");
             if (!File.Exists(test))
             {
@@ -308,6 +314,21 @@ namespace SourceGit.ViewModels
                 return;
             }
 
+            if (!IsLocal)
+            {
+                var version = ++_navigation;
+                _ = Remote.ReadAsync(async () =>
+                {
+                    var target = await Remote.GetCommitAsync(commitSHA);
+                    if (version == _navigation && target != null)
+                    {
+                        SelectedCommits = [];
+                        DetailContext = new CommitDetail(_repo, _commitDetailSharedData) { Commit = target };
+                    }
+                });
+                return;
+            }
+
             Task.Run(async () =>
             {
                 var c = await new Commands.QuerySingleCommit(_repo.FullPath, commitSHA)
@@ -337,6 +358,8 @@ namespace SourceGit.ViewModels
 
         public async Task<Models.Commit> GetCommitAsync(string sha)
         {
+            if (!IsLocal)
+                return await Remote.GetCommitAsync(sha);
             return await new Commands.QuerySingleCommit(_repo.FullPath, sha)
                 .GetResultAsync()
                 .ConfigureAwait(false);
@@ -468,6 +491,12 @@ namespace SourceGit.ViewModels
 
         public async Task<string> GetCommitFullMessageAsync(Models.Commit commit)
         {
+            if (!IsLocal)
+            {
+                var message = commit.Subject;
+                await Remote.ReadAsync(async () => message = (await Remote.CallAsync("history.detail", new Contracts.Query { Right = commit.SHA })).Text);
+                return message;
+            }
             return await new Commands.QueryCommitFullMessage(_repo.FullPath, commit.SHA)
                 .GetResultAsync()
                 .ConfigureAwait(false);
@@ -487,6 +516,11 @@ namespace SourceGit.ViewModels
             }
 
             return head;
+        }
+
+        public void Compare(Models.Commit left, Models.Commit right)
+        {
+            DetailContext = new RevisionCompare(_repo, left, right);
         }
 
         public void CompareWithWorktree(Models.Commit commit)
@@ -524,8 +558,11 @@ namespace SourceGit.ViewModels
             SelectedCommits = selected;
         }
 
+        private int _navigation;
+
         private void PostSelectedCommitsChanged()
         {
+            _navigation++;
             if (_ignoreSelectionChange)
                 return;
 
@@ -548,14 +585,14 @@ namespace SourceGit.ViewModels
                 else
                     DetailContext = new CommitDetail(_repo, _commitDetailSharedData) { Commit = c };
             }
-            else if (_selectedCommits.Count == 2)
+            else if (_selectedCommits.Count == 2 || !IsLocal)
             {
                 _searchCommitContext.Selected = null;
 
                 if (_detailContext is RevisionCompare compare)
-                    compare.SetTargets(_selectedCommits[1], _selectedCommits[0]);
+                    compare.SetTargets(_selectedCommits[^1], _selectedCommits[0]);
                 else
-                    DetailContext = new RevisionCompare(_repo, _selectedCommits[1], _selectedCommits[0]);
+                    DetailContext = new RevisionCompare(_repo, _selectedCommits[^1], _selectedCommits[0]);
             }
             else
             {

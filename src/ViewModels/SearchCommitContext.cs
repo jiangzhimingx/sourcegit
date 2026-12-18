@@ -109,6 +109,42 @@ namespace SourceGit.ViewModels
 
             _cancellation = new();
             var token = _cancellation.Token;
+            if (_histories.Remote is { } remote)
+            {
+                var method = (Models.CommitSearchMethod)_method;
+                var query = new Contracts.Query
+                {
+                    Action = method switch
+                    {
+                        Models.CommitSearchMethod.BySHA => "sha",
+                        Models.CommitSearchMethod.ByAuthor => "author",
+                        Models.CommitSearchMethod.ByContent => "content",
+                        _ => null,
+                    },
+                    Path = method == Models.CommitSearchMethod.ByPath ? _filter : null,
+                    Search = method == Models.CommitSearchMethod.ByPath ? null : _filter,
+                    Right = _onlySearchCurrentBranch ? _histories.CurrentBranch?.Head : null,
+                };
+                _ = remote.ReadAsync(async () =>
+                {
+                    try
+                    {
+                        var page = await remote.CallAsync("history.page", query);
+                        if (token.IsCancellationRequested || !_histories.IsSearchingCommits)
+                            return;
+                        Results = page.Commits.ConvertAll(RemoteRepository.ToCommit);
+                        if (method == Models.CommitSearchMethod.BySHA && Results.Count > 0)
+                            Selected = Results[0];
+                    }
+                    finally
+                    {
+                        if (!token.IsCancellationRequested)
+                            IsQuerying = false;
+                    }
+                });
+                return;
+            }
+
 
             Task.Run(async () =>
             {
@@ -192,6 +228,9 @@ namespace SourceGit.ViewModels
 
         private void UpdateSuggestions()
         {
+            if (!_histories.IsLocal)
+                return;
+
             if (_method == (int)Models.CommitSearchMethod.ByAuthor)
             {
                 if (_authors == null)

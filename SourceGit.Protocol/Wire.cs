@@ -25,7 +25,7 @@ public partial class WireJson : JsonSerializerContext { }
 
 public sealed class Wire(Stream input, Stream output)
 {
-    public const int Version = 1;
+    public const int Version = 2;
     private const int MaxFrame = 4 * 1024 * 1024;
     private readonly BufferedStream _reader = new(input, 32768);
     private readonly SemaphoreSlim _writer = new(1);

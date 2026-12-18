@@ -371,6 +371,13 @@ namespace SourceGit.Views
             if (DataContext is ViewModels.CommitDetail { Repository: { } repo, Commit: { } commit } vm &&
                 sender is Grid { DataContext: ViewModels.RevisionFileTreeNode { Backend: { } obj } } grid)
             {
+                if (!repo.IsLocal)
+                {
+                    RemoteMenus.Files(grid, [new Models.Change { Path = obj.Path }]);
+                    e.Handled = true;
+                    return;
+                }
+
                 var menu = obj.Type switch
                 {
                     Models.ObjectType.Tree => CreateRevisionFileContextMenuByFolder(repo, commit, obj.Path),

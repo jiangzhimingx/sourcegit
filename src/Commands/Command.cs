@@ -223,6 +223,9 @@ namespace SourceGit.Commands
             }
 
             // Working directory
+            if (WorkingDirectory?.StartsWith("ssh://", StringComparison.Ordinal) == true)
+                throw new InvalidOperationException("Remote repositories require an SSH session.");
+
             if (!string.IsNullOrEmpty(WorkingDirectory))
                 start.WorkingDirectory = WorkingDirectory;
 

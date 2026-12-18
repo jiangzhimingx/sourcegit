@@ -4,28 +4,27 @@
              xmlns:c="using:SourceGit.Converters"
              xmlns:m="using:SourceGit.Models"
              xmlns:v="using:SourceGit.Views"
-             xmlns:rpc="clr-namespace:SourceGit.Contracts;assembly=SourceGit.Contracts"
              x:Class="SourceGit.Views.RemoteRepository"
              x:DataType="vm:RemoteRepository">
-  <UserControl.Styles>
-    <Style Selector="Button.flat">
-      <Setter Property="MinHeight" Value="28"/>
-      <Setter Property="Padding" Value="12,3"/>
-      <Setter Property="CornerRadius" Value="4"/>
-    </Style>
-    <Style Selector="TextBlock.muted">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.FG2}"/>
-      <Setter Property="TextWrapping" Value="Wrap"/>
-    </Style>
-    <Style Selector="ListBoxItem">
-      <Setter Property="Padding" Value="6,4"/>
-      <Setter Property="MinHeight" Value="26"/>
-    </Style>
-  </UserControl.Styles>
-
-  <Grid RowDefinitions="3,*,Auto">
-    <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding Busy}"/>
-    <ScrollViewer Grid.Row="1" IsVisible="{Binding !Connected}">
+  <Grid RowDefinitions="*,Auto" Background="{DynamicResource Brush.ToolBar}">
+    <ProgressBar Grid.Row="0" VerticalAlignment="Top" ZIndex="1" Height="3"
+                 IsIndeterminate="True" IsHitTestVisible="False" IsVisible="{Binding Busy}"/>
+    <ScrollViewer Grid.Row="0" Margin="4,0,4,4" Background="{DynamicResource Brush.Window}" IsVisible="{Binding !Connected}">
+      <ScrollViewer.Styles>
+        <Style Selector="Button.flat">
+          <Setter Property="MinHeight" Value="28"/>
+          <Setter Property="Padding" Value="12,3"/>
+          <Setter Property="CornerRadius" Value="4"/>
+        </Style>
+        <Style Selector="TextBlock.muted">
+          <Setter Property="Foreground" Value="{DynamicResource Brush.FG2}"/>
+          <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style Selector="ListBoxItem">
+          <Setter Property="Padding" Value="6,4"/>
+          <Setter Property="MinHeight" Value="26"/>
+        </Style>
+      </ScrollViewer.Styles>
       <StackPanel Width="560" Spacing="8" Margin="16,18" VerticalAlignment="Center" IsEnabled="{Binding !Busy}">
         <StackPanel Orientation="Horizontal" Spacing="12">
           <Path Width="20" Height="20" Data="{StaticResource Icons.Terminal}" Fill="{DynamicResource Brush.Accent}"/>
@@ -96,92 +95,32 @@
       </StackPanel>
     </ScrollViewer>
 
-    <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto" IsVisible="{Binding Connected}" IsEnabled="{Binding !Busy}" Margin="12,6,12,12">
-      <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="8" Margin="0,0,0,8">
-        <Button Classes="flat" Classes.primary="{Binding !History}" Command="{Binding ShowWorking}" Content="{DynamicResource Text.RemoteSSH.Worktree}"/>
-        <Button Grid.Column="1" Classes="flat" Classes.primary="{Binding History}" Command="{Binding ShowHistory}" Content="{DynamicResource Text.RemoteSSH.History}"/>
-        <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding Branch}" TextTrimming="CharacterEllipsis" Margin="6,0"/>
-        <Button Grid.Column="3" Classes="flat" Content="{DynamicResource Text.RemoteSSH.Refs}">
-          <Button.Flyout>
-            <Flyout>
-              <ScrollViewer MaxHeight="340" MaxWidth="560">
-                <SelectableTextBlock Text="{Binding References}" FontFamily="{DynamicResource Fonts.Monospace}"/>
-              </ScrollViewer>
-            </Flyout>
-          </Button.Flyout>
-        </Button>
-        <Button Grid.Column="4" Classes="flat" Command="{Binding Swap}" Content="{DynamicResource Text.RemoteSSH.Swap}" IsVisible="{Binding CanSwap}"/>
-      </Grid>
-      <Grid Grid.Row="1" ColumnDefinitions="2*,6,3*">
-        <Grid RowDefinitions="3*,2*" IsHitTestVisible="False">
-          <Border x:Name="HistorySize"/>
-        </Grid>
-        <Grid RowDefinitions="Auto,Auto,*,Auto">
-          <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="6" IsVisible="{Binding History}"
-                Height="{Binding Bounds.Height, ElementName=HistorySize}" MinHeight="130">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-              <TextBox Text="{Binding Search}" Watermark="{DynamicResource Text.RemoteSSH.Search}"/>
-              <Button Grid.Column="1" Classes="flat" Command="{Binding ShowHistory}" Content="{DynamicResource Text.RemoteSSH.Find}"/>
-            </Grid>
-            <TextBlock Grid.Row="1" Classes="muted" Text="{DynamicResource Text.RemoteSSH.Compare}"/>
-            <ListBox Grid.Row="2" ItemsSource="{Binding Commits}" SelectedItems="{Binding Selection, Mode=OneWay}" SelectionMode="Multiple"
-                     Background="{DynamicResource Brush.Contents}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-              <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="rpc:Revision">
-                  <StackPanel Background="Transparent" ContextRequested="OnCommitContextRequested">
-                    <TextBlock Text="{Binding Subject}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Subject}"/>
-                    <TextBlock Text="{Binding Description}" Foreground="{DynamicResource Brush.FG2}" FontSize="11"
-                               TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Description}"/>
-                  </StackPanel>
-                </DataTemplate>
-              </ListBox.ItemTemplate>
-            </ListBox>
-            <Button Grid.Row="3" Classes="flat" Content="{DynamicResource Text.RemoteSSH.More}" IsVisible="{Binding HasMore}" Command="{Binding LoadMore}"/>
-          </Grid>
-          <TextBlock Grid.Row="1" Text="{Binding Subtitle}" Classes="bold" Margin="4,10,0,8"/>
-          <ListBox Grid.Row="2" ItemsSource="{Binding Files}" SelectedItem="{Binding SelectedFile, Mode=TwoWay}"
-                   Background="{DynamicResource Brush.Contents}" ScrollViewer.HorizontalScrollBarVisibility="Auto">
-            <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="vm:RemoteFile">
-                <TextBlock Text="{Binding Label}" ToolTip.Tip="{Binding Label}"/>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
-          <StackPanel Grid.Row="3" Spacing="6" IsVisible="{Binding CanCommit}" Margin="0,10,0,0">
-            <TextBox Text="{Binding Message}" Watermark="{DynamicResource Text.CommitMessageTextBox.Placeholder}"
-                     TextWrapping="Wrap" AcceptsReturn="True" Height="76"/>
-            <Grid ColumnDefinitions="*,Auto">
-              <CheckBox Content="{DynamicResource Text.WorkingCopy.Amend}" IsChecked="{Binding Amend}"/>
-              <Button Grid.Column="1" Classes="flat primary" Command="{Binding Commit}" Content="{DynamicResource Text.WorkingCopy.Commit}"/>
-            </Grid>
-          </StackPanel>
-        </Grid>
-        <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Stretch" Background="Transparent" ResizeDirection="Columns"/>
-        <Grid Grid.Column="2" RowDefinitions="Auto,*,Auto" Margin="6,0,0,0">
-          <ScrollViewer MaxHeight="100" Margin="0,0,0,6" IsVisible="{Binding Details, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-            <SelectableTextBlock Text="{Binding Details}" TextWrapping="Wrap" FontFamily="{DynamicResource Fonts.Monospace}"/>
-          </ScrollViewer>
-          <v:RemoteDiff Grid.Row="1" Patch="{Binding Preview}" FontFamily="{DynamicResource Fonts.Monospace}"
-                        Background="{DynamicResource Brush.Contents}" Foreground="{DynamicResource Brush.FG1}"/>
-          <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="6" IsVisible="{Binding !History}" Margin="0,8,0,0">
-            <Button Classes="flat" Command="{Binding Diff}" Content="Diff"/>
-            <Button Grid.Column="1" Classes="flat" Command="{Binding Blame}" Content="{DynamicResource Text.Blame}" IsVisible="{Binding CanBlame}"/>
-            <ComboBox Grid.Column="2" ItemsSource="{Binding Hunks}" SelectedIndex="{Binding SelectedHunk, Mode=TwoWay}"
-                      HorizontalAlignment="Stretch" IsVisible="{Binding HasHunks}"/>
-            <Button Grid.Column="3" Classes="flat primary" IsVisible="{Binding CanStage}" Command="{Binding Stage}" Content="{Binding StageLabel}"/>
-          </Grid>
-        </Grid>
-      </Grid>
-      <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10" IsVisible="{Binding CanWrite}" Margin="0,10,0,0">
-        <TextBlock Text="Git" Classes="bold" VerticalAlignment="Center"/>
-        <ComboBox Grid.Column="1" MinWidth="140" ItemsSource="{Binding Actions}" SelectedItem="{Binding Action, Mode=TwoWay}"/>
-        <ComboBox Grid.Column="2" HorizontalAlignment="Stretch" IsVisible="{Binding HasTargets}"
+    <Grid Grid.Row="0" RowDefinitions="Auto,Auto,*" IsVisible="{Binding Connected}">
+      <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" Margin="4"
+                  IsVisible="{Binding InProgress}" IsEnabled="{Binding CanWrite}">
+        <TextBlock Text="{Binding State}" Classes="bold" VerticalAlignment="Center"/>
+        <Button Classes="flat" Content="{DynamicResource Text.Repository.Skip}" IsVisible="{Binding CanSkip}" Click="OnSkip"/>
+        <Button Classes="flat" Content="{DynamicResource Text.Repository.Continue}" Click="OnContinue"/>
+        <Button Classes="flat" Content="{DynamicResource Text.Repository.Abort}" Click="OnAbort"/>
+      </StackPanel>
+      <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10" Margin="12,4"
+            IsVisible="{Binding Action, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <TextBlock Text="{Binding Action}" VerticalAlignment="Center"/>
+        <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" IsVisible="{Binding !NewName}"
                   ItemsSource="{Binding Targets}" SelectedItem="{Binding Target, Mode=TwoWay}"/>
-        <TextBox Grid.Column="2" IsVisible="{Binding NewName}" Text="{Binding Target}" Watermark="{DynamicResource Text.RemoteSSH.Name}"/>
-        <Button Grid.Column="3" Classes="flat" Content="{DynamicResource Text.RemoteSSH.Run}" Command="{Binding Execute}"/>
+        <TextBox Grid.Column="1" IsVisible="{Binding NewName}" Text="{Binding Target}" Watermark="{DynamicResource Text.RemoteSSH.Name}"/>
+        <Button Grid.Column="2" Classes="flat primary" Content="{DynamicResource Text.RemoteSSH.Run}" Command="{Binding Execute}"/>
+        <Button Grid.Column="3" Classes="flat" Content="{DynamicResource Text.Cancel}" Command="{Binding CancelAction}"/>
       </Grid>
+      <ContentControl Grid.Row="2" Content="{Binding Workspace}">
+        <ContentControl.ContentTemplate>
+          <DataTemplate DataType="vm:Repository">
+            <v:Repository/>
+          </DataTemplate>
+        </ContentControl.ContentTemplate>
+      </ContentControl>
     </Grid>
-    <ScrollViewer Grid.Row="2" MaxHeight="112" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+    <ScrollViewer Grid.Row="1" MaxHeight="112" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
       <SelectableTextBlock Margin="12,6,12,10" Text="{Binding Error}" TextWrapping="Wrap"/>
     </ScrollViewer>
   </Grid>

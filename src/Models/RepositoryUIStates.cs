@@ -290,6 +290,9 @@ namespace SourceGit.Models
 
         public void Save()
         {
+            if (string.IsNullOrEmpty(_file))
+                return;
+
             try
             {
                 var content = JsonSerializer.Serialize(this, JsonCodeGen.Default.RepositoryUIStates);

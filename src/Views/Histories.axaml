@@ -241,6 +241,10 @@
           </DataGridTemplateColumn>
         </DataGrid.Columns>
       </v:HistoriesCommitList>
+      <Button Classes="flat" Margin="0,0,20,18" Padding="8,3"
+              HorizontalAlignment="Right" VerticalAlignment="Bottom"
+              IsVisible="{Binding Remote.HasMore, FallbackValue=False}" IsEnabled="{Binding !IsLoading}"
+              Content="{DynamicResource Text.RemoteSSH.More}" Command="{Binding Remote.LoadMore}"/>
 
       <Border Background="Transparent"
               Height="24"

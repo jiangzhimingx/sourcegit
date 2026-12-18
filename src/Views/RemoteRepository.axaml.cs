@@ -38,25 +38,14 @@ namespace SourceGit.Views
                 vm.ServerFile = selected[0].TryGetLocalPath();
         }
 
-        private void OnCommitContextRequested(object sender, ContextRequestedEventArgs e)
-        {
-            if (sender is not Control { DataContext: Contracts.Revision revision } row ||
-                DataContext is not ViewModels.RemoteRepository vm)
-                return;
+        private void OnSkip(object sender, RoutedEventArgs e)
+            => (DataContext as ViewModels.RemoteRepository)?.RequestAction("skip");
 
-            var menu = new ContextMenu();
-            var select = new MenuItem { Header = App.Text("RemoteSSH.Pin", revision.ShortId) };
-            select.Click += (_, _) => vm.CompareBase = revision;
-            menu.Items.Add(select);
-            if (vm.CompareBase != null && vm.CompareBase.Oid != revision.Oid)
-            {
-                var compare = new MenuItem { Header = App.Text("RemoteSSH.CompareWith", vm.CompareBase.ShortId, revision.ShortId) };
-                compare.Click += (_, _) => vm.CompareWithBase(revision);
-                menu.Items.Add(compare);
-            }
-            menu.Open(row);
-            e.Handled = true;
-        }
+        private void OnContinue(object sender, RoutedEventArgs e)
+            => (DataContext as ViewModels.RemoteRepository)?.RequestAction("continue");
+
+        private void OnAbort(object sender, RoutedEventArgs e)
+            => (DataContext as ViewModels.RemoteRepository)?.RequestAction("abort");
     }
 
     public class RemoteDiff : TextEditor

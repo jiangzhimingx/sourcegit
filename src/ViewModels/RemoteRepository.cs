@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
-using Avalonia.Collections;
 using Avalonia.Threading;
 
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -14,8 +13,6 @@ using SourceGit.RemoteClient;
 
 namespace SourceGit.ViewModels
 {
-    public record RemoteFile(Change Change, bool Staged, string Label);
-
     public partial class RemoteRepository : ObservableObject
     {
         [ObservableProperty] public partial string Host { get; set; }
@@ -29,55 +26,26 @@ namespace SourceGit.ViewModels
         [ObservableProperty] public partial bool Writing { get; private set; }
         [ObservableProperty] public partial string Location { get; private set; }
         [ObservableProperty] public partial string Error { get; private set; }
-        [ObservableProperty] public partial string Branch { get; private set; }
-        [ObservableProperty] public partial string Subtitle { get; private set; }
-        [ObservableProperty] public partial string Preview { get; private set; }
-        [ObservableProperty] public partial bool History { get; private set; }
-        [ObservableProperty] public partial bool CanSwap { get; private set; }
-        [ObservableProperty] public partial bool CanWrite { get; private set; }
-        [ObservableProperty] public partial bool CanStage { get; private set; }
-        [ObservableProperty] public partial bool CanCommit { get; private set; }
-        [ObservableProperty] public partial bool CanBlame { get; private set; }
-        [ObservableProperty] public partial string StageLabel { get; private set; }
+        [ObservableProperty] public partial Repository Workspace { get; private set; }
         [ObservableProperty] public partial bool HasMore { get; private set; }
-        [ObservableProperty] public partial string Search { get; set; }
-        [ObservableProperty] public partial string Message { get; set; }
-        [ObservableProperty] public partial bool Amend { get; set; }
-        [ObservableProperty] public partial string[] Actions { get; private set; }
-        [ObservableProperty] public partial string Action { get; set; }
-        [ObservableProperty] public partial string[] Targets { get; private set; }
+        [ObservableProperty] public partial bool CanWrite { get; private set; }
+        [ObservableProperty] public partial bool CanSync { get; private set; }
+        [ObservableProperty] public partial string Access { get; private set; }
+        [ObservableProperty] public partial string State { get; private set; }
+        [ObservableProperty] public partial bool InProgress { get; private set; }
+        [ObservableProperty] public partial bool CanSkip { get; private set; }
+        [ObservableProperty] public partial string Action { get; private set; }
         [ObservableProperty] public partial string Target { get; set; }
+        [ObservableProperty] public partial string[] Targets { get; private set; }
         [ObservableProperty] public partial bool NewName { get; private set; }
-        [ObservableProperty] public partial bool HasTargets { get; private set; }
-        [ObservableProperty] public partial List<RemoteFile> Files { get; private set; }
-        [ObservableProperty] public partial RemoteFile SelectedFile { get; set; }
-        [ObservableProperty] public partial string[] Hunks { get; private set; }
-        [ObservableProperty] public partial int SelectedHunk { get; set; }
-        [ObservableProperty] public partial bool HasHunks { get; private set; }
-        [ObservableProperty] public partial string Details { get; private set; }
 
-        [ObservableProperty] public partial string References { get; private set; }
-        public Revision CompareBase { get; set; }
-
-        public AvaloniaList<Revision> Commits { get; } = [];
-        public AvaloniaList<Revision> Selection { get; } = [];
+        public Models.Commit CompareBase { get; set; }
 
         public RemoteRepository(RepositoryNode node)
         {
             _node = node;
             _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
             _timer.Tick += (_, _) => Invalidate();
-            Selection.CollectionChanged += (_, _) =>
-            {
-                if (!History || !Connected || _changingSelection)
-                    return;
-                var version = ++_version;
-                Dispatcher.UIThread.Post(() =>
-                {
-                    if (version == _version && Connected && History)
-                        _ = ReadAsync(CompareAsync);
-                });
-            };
         }
 
         public void Connect() => Start(false);
@@ -103,8 +71,7 @@ namespace SourceGit.ViewModels
 
             if (!detectOnly && _previous != (Host, Port, Root))
             {
-                Message = Search = null;
-                Amend = false;
+                _draft = null;
                 _previous = (Host, Port, Root);
             }
             ConnectingOrConnected = true;
@@ -148,16 +115,15 @@ namespace SourceGit.ViewModels
                 if (_unresolved != null)
                     await CheckResultAsync();
 
-                Connected = true;
                 await SaveConnectionAsync(lifetime.Token);
                 lifetime.Token.ThrowIfCancellationRequested();
                 CanWrite = repo.Capabilities.Contains("write") && _unresolved == null;
+                Workspace = new Repository(this);
+                Workspace.WorkingCopy.CommitMessage = _draft ?? string.Empty;
                 Update(repo);
+                Connected = true;
                 _timer.Start();
-                if (repo.Changes.Count == 0)
-                    await LoadHistoryAsync(false);
-                else
-                    ShowWorking();
+                await LoadHistoryAsync(false);
             });
             if (!Connected && lifetime == _lifetime)
                 Stop();
@@ -190,22 +156,18 @@ namespace SourceGit.ViewModels
             _session = null;
             if (session != null)
                 _ = session.DisposeAsync();
-            _version++;
+            if (Workspace != null)
+                _draft = Workspace.WorkingCopy.CommitMessage;
+            Workspace = null;
+            _historyVersion++;
             _dirty = false;
-            Connected = ConnectingOrConnected = CanWrite = History = false;
+            Connected = ConnectingOrConnected = CanWrite = CanSync = HasMore = false;
             Location = null;
             _node.Name = "Remote SSH";
             _repoId = null;
             _info = null;
             CompareBase = null;
-            Details = References = null;
-            SelectedFile = null;
-            Action = Target = null;
-            Actions = Targets = null;
-            Selection.Clear();
-            Commits.Clear();
-            Files = null;
-            Preview = null;
+            CancelAction();
         }
 
         private void Invalidate()
@@ -232,269 +194,169 @@ namespace SourceGit.ViewModels
                 await CheckResultAsync();
                 CanWrite = _unresolved == null && AllowWrites;
             }
-            var refreshHistory = force || info.Head != _info.Head || !info.Branches.SequenceEqual(_info.Branches);
+            var refreshHistory = force || info.Head != _info.Head || info.Branch != _info.Branch ||
+                !info.References.SequenceEqual(_info.References) || !info.Stashes.SequenceEqual(_info.Stashes);
             Update(info);
-            if (!History)
-                ShowWorking();
-            else if (refreshHistory)
+            if (refreshHistory)
                 await LoadHistoryAsync(false);
         }
 
         private void Update(Reply info)
         {
+            var refreshRefs = _info == null || info.Branch != _info.Branch || info.Head != _info.Head ||
+                !info.References.SequenceEqual(_info.References) || !info.Remotes.SequenceEqual(_info.Remotes);
+            var refreshStashes = _info == null || !info.Stashes.SequenceEqual(_info.Stashes);
             _info = info;
-            References = string.Join('\n', info.Branches.Concat(info.Tags).Concat(info.Stashes).Concat(info.Remotes));
-            var access = App.Text(CanWrite ? "RemoteSSH.Writable" : "RemoteSSH.ReadOnly");
-            Branch = $"{info.Branch}   ·   {info.State}   ·   {access}";
-            List<string> actions = [];
-            if (info.State == "ready")
-            {
-                actions.AddRange(["switch", "branch", "tag", "merge", "rebase", "cherry-pick", "revert", "stash", "stash-apply", "stash-pop"]);
-                if (AllowNetwork)
-                    actions.AddRange(["fetch", "pull", "push"]);
-            }
-            else if (info.State != "bisect")
-            {
-                actions.AddRange(["continue", "abort"]);
-                if (info.State != "merge")
-                    actions.Add("skip");
-            }
-            if (Actions == null || !Actions.SequenceEqual(actions))
-            {
-                Actions = actions.ToArray();
-                Action = Actions.FirstOrDefault();
-            }
-            UpdateTargets();
+            Access = App.Text(CanWrite ? "RemoteSSH.Writable" : "RemoteSSH.ReadOnly");
+            State = info.State;
+            CanSync = CanWrite && AllowNetwork && info.Remotes.Length > 0 && State == "ready";
+            InProgress = State is not ("ready" or "bisect");
+            CanSkip = InProgress && State != "merge";
+            Workspace.UpdateRemote(info, refreshRefs, refreshStashes);
         }
 
-        partial void OnActionChanged(string value) => UpdateTargets();
-
-        private void UpdateTargets()
-        {
-            if (_info == null)
-                return;
-            NewName = Action is "branch" or "tag";
-            string[] targets = Action switch
-            {
-                "switch" => _info.Branches.Where(x => x.StartsWith("refs/heads/", StringComparison.Ordinal)).Select(x => x[11..]).ToArray(),
-                "merge" or "rebase" => [.. _info.Branches, .. _info.Tags],
-                "cherry-pick" or "revert" => Selection.Select(x => x.Oid).ToArray(),
-                "stash-pop" or "stash-apply" => _info.Stashes,
-                "fetch" or "pull" or "push" => _info.Remotes,
-                _ => [],
-            };
-            HasTargets = Action is "switch" or "merge" or "rebase" or "cherry-pick" or "revert" or "stash-pop" or "stash-apply" or "fetch" or "pull" or "push";
-            if (Targets == null || !Targets.SequenceEqual(targets))
-            {
-                var previous = Target;
-                Targets = targets;
-                Target = targets.Contains(previous) ? previous : targets.FirstOrDefault();
-            }
-        }
-
-        public void ShowWorking()
-        {
-            _version++;
-            History = CanSwap = false;
-            CanCommit = CanWrite;
-            _comparison = null;
-            Details = null;
-            var changes = _info.Changes;
-            Subtitle = App.Text("RemoteSSH.Changes", changes.Count);
-            var files = changes.Where(x => x.IsUnstaged).Select(x => new RemoteFile(x, false, App.Text("WorkingCopy.Unstaged") + "   " + x.Label))
-                .Concat(changes.Where(x => x.IsStaged).Select(x => new RemoteFile(x, true, App.Text("WorkingCopy.Staged") + "   " + x.Label)));
-            DisplayFiles(files.ToList());
-        }
-
-        public void ShowHistory() => _ = RunAsync(() => LoadHistoryAsync(false));
-        public void LoadMore() => _ = RunAsync(() => LoadHistoryAsync(true));
+        public void ShowHistory() => _ = ReadAsync(() => LoadHistoryAsync(false));
+        public void LoadMore() => _ = ReadAsync(() => LoadHistoryAsync(true));
 
         private async Task LoadHistoryAsync(bool append)
         {
-            var page = await CallAsync("history.page", new Query { Offset = append ? Commits.Count : 0, Search = Search });
-            History = true;
-            CanCommit = CanStage = CanBlame = false;
-            HasMore = page.More;
-            if (!append)
-            {
-                _changingSelection = true;
-                var previous = Selection.ToArray();
-                Selection.Clear();
-                Commits.Clear();
-                Commits.AddRange(page.Commits);
-                Selection.AddRange(Commits.Where(x => previous.Any(p => p.Oid == x.Oid)));
-                if (Selection.Count == 0 && Commits.Count > 0)
-                    Selection.Add(Commits[0]);
-                _changingSelection = false;
-                await CompareAsync();
-            }
-            else
-            {
-                Commits.AddRange(page.Commits);
-            }
-        }
-
-        private async Task CompareAsync()
-        {
-            UpdateTargets();
-            var sorted = Selection.OrderBy(x => Commits.IndexOf(x)).ToList();
-            CanSwap = sorted.Count > 1;
-            if (sorted.Count == 0)
-            {
-                Subtitle = Details = null;
-                DisplayFiles([]);
+            var histories = Workspace?.Histories;
+            if (histories == null || (append && histories.IsLoading))
                 return;
-            }
 
-            var latest = sorted[0];
-            var oldest = sorted[^1];
-            string left = CanSwap ? oldest.Oid : latest.Parents.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-            await CompareAsync(new Query { Left = left, Right = latest.Oid }, !CanSwap);
-        }
-
-        public void CompareWithBase(Revision revision)
-        {
-            if (!History || CompareBase == null || revision == null)
-                return;
-            CanSwap = true;
-            _ = ReadAsync(() => CompareAsync(new Query { Left = CompareBase.Oid, Right = revision.Oid }, false));
-        }
-
-        public void Swap()
-        {
-            var query = _comparison;
-            if (query?.Left != null)
-                _ = ReadAsync(() => CompareAsync(new Query { Left = query.Right, Right = query.Left }, false));
-        }
-
-        private async Task CompareAsync(Query query, bool detail)
-        {
-            _comparison = query;
-            DisplayFiles([]);
-            var version = ++_version;
-            Subtitle = query.Left == null ? query.Right[..10] : $"{query.Left[..10]}  →  {query.Right[..10]}";
-            Details = null;
-            if (detail)
+            var version = ++_historyVersion;
+            histories.IsLoading = true;
+            try
             {
-                var info = await CallAsync("history.detail", query);
-                if (version != _version)
-                    return;
-                Details = info.Text;
-            }
-            var diff = await CallAsync("history.compare", query);
-            if (version == _version)
-                DisplayFiles(diff.Changes.Select(x => new RemoteFile(x, false, x.Label)).ToList());
-        }
-
-        private void DisplayFiles(List<RemoteFile> files)
-        {
-            var selected = SelectedFile;
-
-            _changingFile = true;
-            Files = files;
-            SelectedFile = files.Find(x => x.Change.Path == selected?.Change.Path && x.Staged == selected.Staged) ?? files.FirstOrDefault();
-            _changingFile = false;
-            PreviewFile(selected != null && selected.Change.Path == SelectedFile?.Change.Path && selected.Staged == SelectedFile.Staged);
-        }
-
-        partial void OnSelectedFileChanged(RemoteFile value)
-        {
-            if (!_changingFile)
-                PreviewFile();
-        }
-
-        private void PreviewFile(bool keepSelection = false)
-        {
-            var version = ++_version;
-            var file = SelectedFile;
-            CanStage = HasHunks = false;
-            CanBlame = file != null && !History && file.Change.Worktree != "?";
-            if (!keepSelection)
-            {
-                _expected = null;
-                _hunkChoice = 0;
-                Preview = "";
-            }
-            if (file == null || !Connected)
-            {
-                Preview = Details ?? "";
-                return;
-            }
-
-            _ = ReadAsync(async () =>
-            {
-                var q = (_comparison ?? new Query()) with { Path = file.Change.Path, Staged = file.Staged };
-                var result = await CallAsync("diff.open", q);
-                if (version != _version)
-                    return;
-                Preview = result.Text;
-                if (_hunkChoice != 0 && _expected != result.Fingerprint)
-                    _hunkChoice = -1;
-                _expected = result.Fingerprint;
-                StageLabel = file.Change.IsUnmerged ? App.Text("RemoteSSH.Resolve") :
-                    App.Text(file.Staged ? "WorkingCopy.Staged.Unstage" : "WorkingCopy.Unstaged.Stage");
-                var hunks = result.Text.Split('\n').Where(x => x.StartsWith("@@ ", StringComparison.Ordinal)).ToArray();
-                var allowHunks = !file.Change.IsUnmerged && file.Change.OriginalPath == null &&
-                    (file.Staged ? file.Change.Index : file.Change.Worktree) == "M" && hunks.Length > 0;
-
-                // Rebinding ComboBox.ItemsSource can publish transient SelectedIndex changes.
-                // Preserve the reviewed choice separately, including an invalidated selection.
-                _changingHunks = true;
-                HasHunks = CanWrite && !History && (allowHunks || _hunkChoice < 0);
-                Hunks = allowHunks ? [App.Text("RemoteSSH.Whole"), .. hunks] : [App.Text("RemoteSSH.Whole")];
-                SelectedHunk = _hunkChoice;
-                _changingHunks = false;
-                CanStage = CanWrite && !History && _hunkChoice >= 0;
-                if (_hunkChoice < 0)
-                    Error = App.Text("RemoteSSH.HunkChanged");
-            });
-        }
-
-        partial void OnSelectedHunkChanged(int value)
-        {
-            if (_changingHunks || !HasHunks || History || !CanWrite || _expected == null)
-                return;
-            _hunkChoice = value;
-            CanStage = value >= 0;
-            if (CanStage && Error == App.Text("RemoteSSH.HunkChanged"))
-                Error = "";
-        }
-
-        public void Blame()
-        {
-            var version = ++_version;
-            CanStage = HasHunks = false;
-            _ = ReadAsync(async () =>
-            {
-                var reply = await CallAsync("history.blame", new Query { Path = SelectedFile.Change.Path });
-                if (version == _version)
-                    Preview = reply.Text;
-            });
-        }
-
-        public void Diff() => PreviewFile(true);
-
-        public void Stage()
-        {
-            if (CanStage && SelectedFile != null)
-                Write(new Query
+                var result = await CallAsync("history.page", new Query
                 {
-                    Action = SelectedFile.Staged ? "unstage" : "stage",
-                    Path = SelectedFile.Change.Path,
-                    Hunk = _hunkChoice > 0 ? _hunkChoice - 1 : null,
-                    Expected = _expected,
+                    DateOrder = !histories.EnableTopoOrder,
+                    FirstParent = histories.HasShowFlag(Models.HistoryShowFlags.FirstParentOnly),
+                    Simplify = histories.HasShowFlag(Models.HistoryShowFlags.SimplifyByDecoration),
+                    Reflog = !Workspace.FocusOnCurrentBranch && histories.HasShowFlag(Models.HistoryShowFlags.Reflog),
+                    Tips = FilteredTips(),
+                    Offset = append ? histories.Commits.Count : 0,
+                    Right = Workspace.FocusOnCurrentBranch && _info.Head != "(initial)" ? _info.Head : null,
                 });
+                if (version != _historyVersion)
+                    return;
+
+                HasMore = result.More;
+                var commits = result.Commits.ConvertAll(ToCommit);
+                if (append)
+                    commits.InsertRange(0, histories.Commits);
+                Repository.MarkMergedCommits(commits);
+                histories.Commits = commits;
+                if (histories.SelectedCommits.Count == 0 && histories.Commits.Count > 0)
+                    histories.SelectedCommits = [histories.Commits[0]];
+            }
+            finally
+            {
+                if (version == _historyVersion)
+                    histories.IsLoading = false;
+            }
         }
 
-        public void Commit() => Write(new Query { Action = Amend ? "amend" : "commit", Message = Message });
+        private string[] FilteredTips()
+        {
+            var filters = Workspace.UIStates.HistoryFilters;
+            if (Workspace.FocusOnCurrentBranch || filters.Count == 0)
+                return null;
+
+            bool Matches(string name, Models.HistoryFilter filter) => filter.Type switch
+            {
+                Models.FilterType.LocalBranchFolder or Models.FilterType.RemoteBranchFolder =>
+                    name.StartsWith(filter.Pattern + "/", StringComparison.Ordinal),
+                Models.FilterType.Tag => name == "refs/tags/" + filter.Pattern,
+                _ => name == filter.Pattern,
+            };
+
+            var include = filters[0].Mode == Models.FilterMode.Included;
+            return _info.References.Where(r => filters.Any(f => Matches(r.Name, f)) == include)
+                .Select(r => r.Oid).Distinct().ToArray();
+        }
+
+        internal static Models.Commit ToCommit(Revision revision)
+        {
+            var commit = new Models.Commit
+            {
+                SHA = revision.Oid,
+                Subject = revision.Subject,
+                Author = Models.User.FindOrAdd($"{revision.Author}±{revision.Email}"),
+                Committer = Models.User.FindOrAdd($"{revision.Committer}±{revision.CommitterEmail}"),
+                AuthorTime = revision.AuthorTime,
+                CommitterTime = revision.CommitterTime,
+            };
+            commit.ParseParents(revision.Parents);
+            commit.ParseDecorators(revision.Refs);
+            return commit;
+        }
+
+        internal async Task<Models.Commit> GetCommitAsync(string sha)
+        {
+            Models.Commit commit = null;
+            await ReadAsync(async () =>
+            {
+                var page = await CallAsync("history.page", new Query { Action = "sha", Search = sha });
+                if (page.Commits.Count > 0)
+                    commit = ToCommit(page.Commits[0]);
+            });
+            return commit;
+        }
+
+        internal async Task<List<Models.Change>> CompareAsync(string left, string right)
+        {
+            var result = await CallAsync("history.compare", new Query { Left = left, Right = right });
+            return result.Changes.ConvertAll(Repository.ToChange);
+        }
+
+        public void RequestAction(string action, string target = null)
+        {
+            if (!CanWrite || !Connected || Busy)
+                return;
+            if (action is "fetch" or "pull" or "push")
+            {
+                if (!CanSync)
+                    return;
+                if (target == null && _info.Remotes.Length == 1)
+                    target = _info.Remotes[0];
+            }
+            if (target == null && action is "branch" or "tag" or "fetch" or "pull" or "push")
+            {
+                NewName = action is "branch" or "tag";
+                Targets = NewName ? [] : _info.Remotes;
+                Target = Targets.FirstOrDefault();
+                Action = action;
+                return;
+            }
+            Write(new Query { Action = action, Target = target });
+        }
 
         public void Execute()
         {
-            var target = Action is "stash-pop" or "stash-apply" ? Target?.Split(' ')[0] : Target;
-            Write(new Query { Action = Action, Target = target });
+            if (Action == null || string.IsNullOrWhiteSpace(Target))
+                return;
+            Write(new Query { Action = Action, Target = Target });
+            CancelAction();
         }
 
-        private void Write(Query request)
+        public void CancelAction()
+        {
+            Action = Target = null;
+            Targets = null;
+        }
+
+        internal void StageFiles(List<Models.Change> changes, bool unstage)
+        {
+            if (!Connected || !CanWrite || changes.Count == 0)
+                return;
+            if (changes.Count == 1 && Workspace.WorkingCopy.DetailContext is DiffContext diff && diff.Matches(changes[0].Path, unstage))
+                diff.StageRemote();
+            else
+                Write(new Query { Action = unstage ? "unstage" : "stage", Paths = changes.Select(x => x.Path).ToArray() });
+        }
+
+        internal void Write(Query request)
         {
             if (!CanWrite || Busy || !Connected)
                 return;
@@ -503,7 +365,7 @@ namespace SourceGit.ViewModels
                 var plan = await CallAsync("working.plan", request with
                 {
                     OperationId = Guid.NewGuid().ToString(),
-                    Expected = request.Expected ?? _info.Fingerprint,
+                    Expected = request.Paths == null ? request.Expected ?? _info.Fingerprint : null,
                 });
                 var session = _session;
                 if (!await App.AskConfirmAsync(Location + "\n\n" + plan.Text) || session != _session)
@@ -516,8 +378,8 @@ namespace SourceGit.ViewModels
                     _unresolved = null;
                     if (request.Action is "commit" or "amend")
                     {
-                        Message = "";
-                        Amend = false;
+                        Workspace.WorkingCopy.UseAmend = false;
+                        Workspace.WorkingCopy.CommitMessage = string.Empty;
                     }
                 }
                 catch (RepositoryException e)
@@ -556,16 +418,16 @@ namespace SourceGit.ViewModels
             }
         }
 
-        private async Task<Reply> CallAsync(string method, Query query)
+        internal async Task<Reply> CallAsync(string method, Query query)
         {
-            var session = _session;
+            var session = _session ?? throw new OperationCanceledException();
             var reply = await session.CallAsync(method, query with { RepoId = _repoId }, _lifetime.Token);
             if (session != _session)
                 throw new OperationCanceledException();
             return reply;
         }
 
-        private async Task ReadAsync(Func<Task> action)
+        internal async Task ReadAsync(Func<Task> action)
         {
             var lifetime = _lifetime;
             try
@@ -610,16 +472,11 @@ namespace SourceGit.ViewModels
         private CancellationTokenSource _lifetime;
         private RemoteSession _session;
         private Reply _info;
-        private Query _comparison;
         private string _repoId;
-        private string _expected;
-        private int _version;
+        private string _draft;
+        private int _historyVersion;
         private bool _closed;
         private bool _dirty;
-        private bool _changingSelection;
-        private bool _changingFile;
-        private bool _changingHunks;
-        private int _hunkChoice;
         private (string Host, string Port, string Path) _previous;
         private (string Host, string Port, string Path, string Id)? _unresolved;
     }

@@ -32,7 +32,7 @@ namespace SourceGit.Views
         {
             if (DataContext is ViewModels.StashesPage { SelectedStash: { } stash } vm)
             {
-                if (e.Key is Key.Delete or Key.Back)
+                if (vm.IsLocal && e.Key is Key.Delete or Key.Back)
                 {
                     vm.Drop(stash);
                     e.Handled = true;
@@ -50,6 +50,13 @@ namespace SourceGit.Views
             if (DataContext is ViewModels.StashesPage vm &&
                 sender is Border { DataContext: Models.Stash stash } border)
             {
+                if (!vm.IsLocal)
+                {
+                    RemoteMenus.Stash(border, vm.Remote, stash);
+                    e.Handled = true;
+                    return;
+                }
+
                 var apply = new MenuItem();
                 apply.Header = App.Text("StashCM.Apply");
                 apply.Icon = this.CreateMenuIcon("Icons.CheckCircled");
@@ -143,6 +150,13 @@ namespace SourceGit.Views
         {
             if (DataContext is ViewModels.StashesPage { ChangeSelection: { Count: > 0 } selection } vm)
             {
+                if (!vm.IsLocal)
+                {
+                    RemoteMenus.Files(sender as Control, selection.Changes);
+                    e.Handled = true;
+                    return;
+                }
+
                 var selectedSingleFolder = selection.IsSingleFolder;
                 var fullPathOfFolder = selectedSingleFolder ? vm.GetAbsPath(selection.SingleFolderPath) : null;
                 var relativePathOfFolder = selectedSingleFolder ? selection.SingleFolderPath : null;

@@ -223,10 +223,11 @@
               <Path Width="14" Height="14" Stretch="Uniform" Data="{StaticResource Icons.Whitespace}"/>
             </ToggleButton>
 
+            <Button Classes="flat" Command="{Binding ShowPatch}" IsVisible="{Binding IsBlame}" Content="Diff"/>
             <Button x:Name="BtnOpenExternalMergeTool"
                     Classes="icon_button"
                     Width="28"
-                    Command="{Binding OpenExternalMergeTool}">
+                    IsEnabled="{Binding IsLocal}" Command="{Binding OpenExternalMergeTool}">
               <ToolTip.Tip>
                 <TextBlock>
                   <Run Text="{DynamicResource Text.Diff.UseMerger}"/>
@@ -243,6 +244,10 @@
       <!-- Diff Contents -->
       <ContentControl Grid.Row="1" Content="{Binding Content}">
         <ContentControl.DataTemplates>
+          <DataTemplate DataType="x:String">
+            <v:RemoteDiff Patch="{Binding}" FontFamily="{DynamicResource Fonts.Monospace}"
+                          Background="{DynamicResource Brush.Contents}" Foreground="{DynamicResource Brush.FG1}"/>
+          </DataTemplate>
           <!-- Binary Diff -->
           <DataTemplate DataType="m:BinaryDiff">
             <StackPanel Orientation="Vertical" VerticalAlignment="Center">

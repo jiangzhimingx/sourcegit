@@ -76,7 +76,7 @@ class RemoteTests(unittest.TestCase):
         self.a = self.git("rev-parse", "HEAD")
         self.s = Session(SERVER, self.env)
         self.addCleanup(self.s.close)
-        self.assertEqual(self.s.call("session.hello", version=1)["version"], 1)
+        self.assertEqual(self.s.call("session.hello", version=2)["version"], 2)
 
     def open(self, write=False):
         info = self.s.call("repo.open", path=str(self.root), write=write)
@@ -121,6 +121,50 @@ class RemoteTests(unittest.TestCase):
             self.call("diff.open", path=name, error=True)
         self.call("history.compare", left="--stat", right=self.a, error=True)
         self.assertEqual(self.git("rev-parse", "HEAD"), self.a)
+
+    def test_dashboard(self):
+        self.git("tag", "-am", "release", "v1")
+        self.git("branch", "feature/one")
+        (self.root / "dir").mkdir()
+        (self.root / "dir/文件").write_text("content\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "nested")
+        info = self.open()
+        refs = {x["name"]: x["oid"] for x in info["references"]}
+        self.assertEqual(refs["refs/tags/v1"], self.a)
+        self.assertEqual(refs["refs/heads/feature/one"], self.a)
+        commit = self.call("history.page")["commits"][0]
+        self.assertEqual(commit["email"], "demo@example.invalid")
+        self.assertIn("refs/heads/main", commit["refs"])
+        self.assertGreater(commit["committerTime"], 0)
+        self.assertEqual(self.call("history.page", right=self.a)["commits"][0]["oid"], self.a)
+        self.assertEqual(self.call("history.page", tips=[self.a])["commits"][0]["oid"], self.a)
+        self.call("history.page", tips=["--help"], error=True)
+        self.assertEqual(self.call("history.page", search="demo", action="author")["commits"][0]["oid"], commit["oid"])
+        self.assertEqual(self.call("history.page", search=self.a[:10], action="sha")["commits"][0]["oid"], self.a)
+        self.assertIn("dir/文件", self.call("history.files", right=commit["oid"])["text"])
+        self.assertEqual(self.call("history.detail", right=commit["oid"])["text"].strip(), "nested")
+        tree = self.call("history.tree", right=commit["oid"], path="dir")["entries"]
+        self.assertEqual(tree[0]["path"], "dir/文件")
+        self.assertEqual(self.call("history.blob", right=commit["oid"], path="dir/文件")["text"], "content\n")
+        self.call("history.blob", right=commit["oid"], path="../.git/config", error=True)
+        self.call("history.tree", right="--help", error=True)
+
+    def test_stage_selection(self):
+        self.open(True)
+        for name in ["one", "two", "other"]:
+            (self.root / name).write_text("edited")
+        selection = ["one", "two"]
+        plan = self.plan("stage", paths=selection)
+        self.file.write_text("changed")
+        self.apply(plan, error=True)
+        self.assertEqual(self.git("diff", "--cached"), "")
+        self.apply(self.plan("stage", paths=selection))
+        self.assertEqual(self.git("diff", "--cached", "--name-only").splitlines(), selection)
+        self.apply(self.plan("unstage", paths=selection))
+        self.assertEqual(self.git("diff", "--cached"), "")
+        self.plan("stage", paths=["one", "../x"], error=True)
+        self.plan("stage", paths=selection, hunk=0, error=True)
 
     def test_index(self):
         self.file.write_text("staged\n")
@@ -169,7 +213,10 @@ class RemoteTests(unittest.TestCase):
         self.git("commit", "-qam", "base")
         self.file.write_text(self.file.read_text().replace("0\n1\n", "first\n1\n").replace("24\n", "end\n"))
         self.open(True)
-        self.apply(self.plan("stage", path="one", hunk=1))
+        preview = self.call("diff.open", path="one", contextLines=4)
+        self.plan("stage", path="one", hunk=1, contextLines=4, expected="stale", error=True)
+        self.plan("stage", path="one", hunk=1, contextLines=4, ignoreWhitespace=True, error=True)
+        self.apply(self.plan("stage", path="one", hunk=1, contextLines=4, expected=preview["fingerprint"]))
         diff = self.git("diff", "--cached")
         self.assertIn("+end", diff)
         self.assertNotIn("+first", diff)
@@ -201,7 +248,7 @@ class RemoteTests(unittest.TestCase):
         self.s.process.wait(timeout=15)
         self.s = Session(SERVER, self.env)
         self.addCleanup(self.s.close)
-        self.s.call("session.hello", version=1)
+        self.s.call("session.hello", version=2)
         self.open(True)
         self.assertEqual(self.call("operation.status", operationId=plan["operationId"])["state"], "succeeded")
         self.apply(plan, error=True)

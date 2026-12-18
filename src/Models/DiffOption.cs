@@ -6,7 +6,11 @@ namespace SourceGit.Models
 {
     public class DiffOption
     {
-        public bool IsLocalChange => _revisions.Count == 0;
+        public bool IsRemote { get; init; }
+        public bool CanStageHunks => IsLocalChange || SupportsRemoteHunks;
+        public bool CanDiscard => IsLocalChange && IsUnstaged;
+        internal bool SupportsRemoteHunks { get; set; }
+        public bool IsLocalChange => !IsRemote && _revisions.Count == 0;
         public bool IsUnstaged => _isUnstaged;
         public List<string> Revisions => _revisions;
         public string Path => _path;

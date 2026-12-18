@@ -201,6 +201,8 @@ namespace SourceGit.ViewModels
 
         public async Task<Models.Commit> GetCommitAsync(string sha)
         {
+            if (!_repo.IsLocal)
+                return await _repo.Remote.GetCommitAsync(sha);
             return await new Commands.QuerySingleCommit(_repo.FullPath, sha)
                 .GetResultAsync()
                 .ConfigureAwait(false);
@@ -208,7 +210,7 @@ namespace SourceGit.ViewModels
 
         public string GetAbsPath(string path)
         {
-            return Native.OS.GetAbsPath(_repo.FullPath, path);
+            return _repo.GetDisplayPath(path);
         }
 
         public void OpenChangeInMergeTool(Models.Change c)
@@ -400,6 +402,37 @@ namespace SourceGit.ViewModels
 
         public async Task<List<Models.Object>> GetRevisionFilesUnderFolderAsync(string parentFolder)
         {
+            if (_repo.Remote is { } remote)
+            {
+                var objects = new List<Models.Object>();
+                var commit = _commit;
+                await remote.ReadAsync(async () =>
+                {
+                    var path = parentFolder?.TrimEnd('/');
+                    var result = await remote.CallAsync("history.tree", new Contracts.Query
+                    {
+                        Right = commit.SHA,
+                        Path = string.IsNullOrEmpty(path) ? null : path,
+                    });
+                    if (_commit != commit)
+                        return;
+                    foreach (var entry in result.Entries)
+                    {
+                        objects.Add(new Models.Object
+                        {
+                            Path = entry.Path,
+                            SHA = entry.Oid,
+                            Type = entry.Type switch
+                            {
+                                "tree" => Models.ObjectType.Tree,
+                                "commit" => Models.ObjectType.Commit,
+                                _ => Models.ObjectType.Blob,
+                            },
+                        });
+                    }
+                });
+                return objects;
+            }
             return await new Commands.QueryRevisionObjects(_repo.FullPath, _commit.SHA, parentFolder)
                 .GetResultAsync()
                 .ConfigureAwait(false);
@@ -409,6 +442,21 @@ namespace SourceGit.ViewModels
         {
             var obj = file ?? new Models.Object() { Path = string.Empty, Type = Models.ObjectType.None };
             ViewRevisionFilePath = obj.Path;
+            if (_repo.Remote is { } remote)
+            {
+                var commit = _commit;
+                ViewRevisionFileContent = null;
+                if (obj.Type == Models.ObjectType.Blob)
+                {
+                    await remote.ReadAsync(async () =>
+                    {
+                        var blob = await remote.CallAsync("history.blob", new Contracts.Query { Right = commit.SHA, Path = obj.Path });
+                        if (_commit == commit && ViewRevisionFilePath == obj.Path)
+                            ViewRevisionFileContent = new Models.RevisionTextFile { FileName = obj.Path, Content = blob.Text };
+                    });
+                }
+                return;
+            }
 
             switch (obj.Type)
             {
@@ -469,6 +517,29 @@ namespace SourceGit.ViewModels
                 Changes = [];
                 VisibleChanges = [];
                 ChangeSelection = new(null);
+                return;
+            }
+
+            if (_repo.Remote is { } remote)
+            {
+                var commit = _commit;
+                FullMessage = null;
+                Changes = [];
+                VisibleChanges = [];
+                ChangeSelection = new(null);
+                _ = remote.ReadAsync(async () =>
+                {
+                    var message = await remote.CallAsync("history.detail", new Contracts.Query { Right = commit.SHA });
+                    if (_commit != commit)
+                        return;
+                    FullMessage = new Models.CommitFullMessage { Message = message.Text.TrimEnd() };
+                    var changes = await remote.CompareAsync(commit.Parents.Count > 0 ? commit.Parents[0] : null, commit.SHA);
+                    if (_commit != commit)
+                        return;
+                    Changes = changes;
+                    RefreshVisibleChanges();
+                    ChangeSelection = new(VisibleChanges.Count > 0 ? VisibleChanges.GetRange(0, 1) : null);
+                });
                 return;
             }
 
@@ -542,7 +613,12 @@ namespace SourceGit.ViewModels
         private void UpdateDetails()
         {
             if (ActiveTabIndex == 1 && _changeSelection is { Count: 1, HasFolder: false })
-                DiffContext = new DiffContext(_repo.FullPath, new Models.DiffOption(_commit, _changeSelection.Changes[0]), _diffContext);
+            {
+                var change = _changeSelection.Changes[0];
+                DiffContext = _repo.IsLocal
+                    ? new DiffContext(_repo.FullPath, new Models.DiffOption(_commit, change), _diffContext)
+                    : new DiffContext(_repo.Remote, change, _commit.Parents.Count > 0 ? _commit.Parents[0] : null, _commit.SHA);
+            }
             else
                 DiffContext = null;
         }
@@ -628,6 +704,27 @@ namespace SourceGit.ViewModels
 
                     var sha = Commit.SHA;
                     _requestingRevisionFiles = true;
+                    if (_repo.Remote is { } remote)
+                    {
+                        _ = remote.ReadAsync(async () =>
+                        {
+                            try
+                            {
+                                var files = await remote.CallAsync("history.files", new Contracts.Query { Right = sha });
+                                if (Commit?.SHA != sha)
+                                    return;
+                                _revisionFiles = [.. files.Text.Split('\0', StringSplitOptions.RemoveEmptyEntries)];
+                                if (!string.IsNullOrEmpty(_revisionFileSearchFilter))
+                                    CalcRevisionFileSearchSuggestion();
+                            }
+                            finally
+                            {
+                                if (Commit?.SHA == sha)
+                                    _requestingRevisionFiles = false;
+                            }
+                        });
+                        return;
+                    }
 
                     Task.Run(async () =>
                     {

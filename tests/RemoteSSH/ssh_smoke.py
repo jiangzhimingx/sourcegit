@@ -81,6 +81,10 @@ ForceCommand export HOME={base}; exec /bin/sh -c "$SSH_ORIGINAL_COMMAND"
             subprocess.check_call(["dotnet", "run", "--project", "tests/RemoteSSH/Smoke.csproj", "--no-restore",
                                    "--", repo, "test-sourcegit", base / "servers"], env=env)
         if len(sys.argv) > 2:
+            git("branch", "feature")
+            git("tag", "-a", "first", "-m", "first", "HEAD~2")
+            git("stash", "push", "-q", "-m", "sample")
+            git("stash", "apply", "-q")
             git("init", "-q", "nested")
             home = dict(env, HOME=folder, XDG_CONFIG_HOME=folder, XDG_CACHE_HOME=folder)
             subprocess.check_call(["dotnet", "tests/RemoteSSH.Desktop/bin/Debug/net10.0/Smoke.Desktop.dll",

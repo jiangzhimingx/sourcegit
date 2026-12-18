@@ -38,19 +38,21 @@ namespace SourceGit.ViewModels
             get => GetDesc(EndPoint);
         }
 
+        public bool IsLocal => _repo.IsLocal;
+
         public bool CanResetToLeft
         {
-            get => !_repo.IsBare && _startPoint != null;
+            get => IsLocal && !_repo.IsBare && _startPoint != null;
         }
 
         public bool CanResetToRight
         {
-            get => !_repo.IsBare && _endPoint != null;
+            get => IsLocal && !_repo.IsBare && _endPoint != null;
         }
 
         public bool CanSaveAsPatch
         {
-            get => _startPoint != null && _endPoint != null;
+            get => IsLocal && _startPoint != null && _endPoint != null;
         }
 
         public int TotalChanges
@@ -73,7 +75,9 @@ namespace SourceGit.ViewModels
                 if (SetProperty(ref _changeSelection, value))
                 {
                     if (value is { Count: 1, HasFolder: false })
-                        DiffContext = new DiffContext(_repo.FullPath, new Models.DiffOption(GetSHA(_startPoint), GetSHA(_endPoint), value.Changes[0]), _diffContext);
+                        DiffContext = IsLocal
+                            ? new DiffContext(_repo.FullPath, new Models.DiffOption(GetSHA(_startPoint), GetSHA(_endPoint), value.Changes[0]), _diffContext)
+                            : new DiffContext(_repo.Remote, value.Changes[0], GetSHA(_startPoint), GetSHA(_endPoint));
                     else
                         DiffContext = null;
                 }
@@ -121,8 +125,8 @@ namespace SourceGit.ViewModels
                 hashes.Contains(e.SHA))
                 return;
 
-            _startPoint = l;
-            _endPoint = r;
+            StartPoint = l;
+            EndPoint = r;
             Refresh();
         }
 
@@ -148,7 +152,7 @@ namespace SourceGit.ViewModels
 
         public string GetAbsPath(string path)
         {
-            return Native.OS.GetAbsPath(_repo.FullPath, path);
+            return _repo.GetDisplayPath(path);
         }
 
         public async Task ResetToLeftAsync(Models.Change change)
@@ -343,6 +347,38 @@ namespace SourceGit.ViewModels
 
         private void Refresh()
         {
+            if (_repo.Remote is { } remote)
+            {
+                var left = _startPoint;
+                var right = _endPoint;
+                IsLoading = true;
+                TotalChanges = 0;
+                _changes = [];
+                VisibleChanges = [];
+                ChangeSelection = new(null);
+                OnPropertyChanged(nameof(LeftSideDesc));
+                OnPropertyChanged(nameof(RightSideDesc));
+                _ = remote.ReadAsync(async () =>
+                {
+                    try
+                    {
+                        var changes = await remote.CompareAsync(GetSHA(left), GetSHA(right));
+                        if (left != _startPoint || right != _endPoint)
+                            return;
+                        _changes = changes;
+                        TotalChanges = changes.Count;
+                        RefreshVisible();
+                        ChangeSelection = new(VisibleChanges.Count > 0 ? VisibleChanges.GetRange(0, 1) : null);
+                    }
+                    finally
+                    {
+                        if (left == _startPoint && right == _endPoint)
+                            IsLoading = false;
+                    }
+                });
+                return;
+            }
+
             Task.Run(async () =>
             {
                 _changes = await new Commands.CompareRevisions(_repo.FullPath, GetSHA(_startPoint), GetSHA(_endPoint))

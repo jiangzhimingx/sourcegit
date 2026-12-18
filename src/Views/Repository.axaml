@@ -9,7 +9,27 @@
              mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
              x:Class="SourceGit.Views.Repository"
              x:DataType="vm:Repository"
-             x:Name="ThisControl">  
+             x:Name="ThisControl">
+  <v:Repository.IsCommitSearchPanelVisible>
+    <MultiBinding Converter="{x:Static BoolConverters.And}">
+      <Binding Path="IsDashboardVisible"/>
+      <Binding Path="Histories.IsSearchingCommits"/>
+    </MultiBinding>
+  </v:Repository.IsCommitSearchPanelVisible>
+
+  <v:Repository.IsNormalSidebarVisible>
+    <MultiBinding Converter="{x:Static BoolConverters.Or}">
+      <MultiBinding Converter="{x:Static BoolConverters.And}">
+        <Binding Path="IsDashboardVisible"/>
+        <Binding Path="Histories.IsSearchingCommits" Converter="{x:Static BoolConverters.Not}"/>
+      </MultiBinding>
+      <MultiBinding Converter="{x:Static BoolConverters.And}">
+        <Binding Path="IsWorkingCopyVisible"/>
+        <Binding Source="{x:Static vm:Preferences.Instance}" Path="Layout.IsSidebarCollapsedInLocalChanges" Converter="{x:Static BoolConverters.Not}"/>
+      </MultiBinding>
+    </MultiBinding>
+  </v:Repository.IsNormalSidebarVisible>
+
   <Grid>
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="49"/>
@@ -118,7 +138,7 @@
               Classes="icon_button"
               Width="40" Height="40"
               Margin="4,0"
-              Click="OnOpenConfigure"
+              IsEnabled="{Binding IsLocal}" Click="OnOpenConfigure"
               ToolTip.Tip="{DynamicResource Text.Repository.Configure}"
               ToolTip.Placement="Right">
         <Path Width="18" Height="18" Data="{StaticResource Icons.Settings}"/>
@@ -394,7 +414,7 @@
                         <Path Width="12" Height="12" Data="{StaticResource Icons.OrderByTime}" IsVisible="{Binding !IsSortingRemoteBranchByName, Mode=OneWay}"/>
                       </Grid>
                     </Button>
-                    <Button Grid.Column="3" Classes="icon_button" Width="14" Margin="8,0" Command="{Binding AddRemote}" ToolTip.Tip="{DynamicResource Text.Repository.Remotes.Add}">
+                    <Button Grid.Column="3" Classes="icon_button" Width="14" Margin="8,0" IsEnabled="{Binding IsLocal}" Command="{Binding AddRemote}" ToolTip.Tip="{DynamicResource Text.Repository.Remotes.Add}">
                       <Path Width="12" Height="12" Data="{StaticResource Icons.Remote.Add}"/>
                     </Button>
                   </Grid>
@@ -439,7 +459,7 @@
                             Classes="icon_button"
                             Width="14"
                             Margin="8,0"
-                            Command="{Binding CreateNewTag}"
+                            IsEnabled="{Binding CanEdit}" Command="{Binding CreateNewTag}"
                             ToolTip.Tip="{DynamicResource Text.Repository.Tags.Add}">
                       <Path Width="12" Height="12" Data="{StaticResource Icons.Tag.Add}"/>
                     </Button>
@@ -477,7 +497,7 @@
                             Classes="icon_button"
                             Width="14"
                             Margin="8,0"
-                            Command="{Binding UpdateSubmodules}"
+                            IsEnabled="{Binding IsLocal}" Command="{Binding UpdateSubmodules}"
                             IsVisible="{Binding Submodules, Converter={x:Static c:ListConverters.IsNotNullOrEmpty}}"
                             ToolTip.Tip="{DynamicResource Text.Repository.Submodules.Update}">
                       <Path Width="12" Height="12" Data="{StaticResource Icons.Loading}"/>
@@ -486,7 +506,7 @@
                             Classes="icon_button"
                             Width="14"
                             Margin="0,0,8,0"
-                            Command="{Binding AddSubmodule}"
+                            IsEnabled="{Binding IsLocal}" Command="{Binding AddSubmodule}"
                             ToolTip.Tip="{DynamicResource Text.Repository.Submodules.Add}">
                       <Path Width="12" Height="12" Data="{StaticResource Icons.Submodule.Add}"/>
                     </Button>
@@ -514,7 +534,7 @@
                             Classes="icon_button"
                             Width="14"
                             Margin="8,0"
-                            Click="OnPruneWorktrees"
+                            IsEnabled="{Binding IsLocal}" Click="OnPruneWorktrees"
                             IsVisible="{Binding Worktrees, Converter={x:Static c:ListConverters.IsNotNullOrEmpty}}"
                             ToolTip.Tip="{DynamicResource Text.Repository.Worktrees.Prune}">
                       <Path Width="12" Height="12" Data="{StaticResource Icons.Loading}"/>
@@ -523,7 +543,7 @@
                             Classes="icon_button"
                             Width="14"
                             Margin="0,0,9,0"
-                            Command="{Binding AddWorktree}"
+                            IsEnabled="{Binding IsLocal}" Command="{Binding AddWorktree}"
                             ToolTip.Tip="{DynamicResource Text.Repository.Worktrees.Add}"
                             ToolTip.Placement="Right">
                       <Path Width="11" Height="11" Data="{StaticResource Icons.Worktree.Add}"/>

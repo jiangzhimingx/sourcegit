@@ -9,22 +9,35 @@ public sealed record Change(string Path, string Index, string Worktree, string O
     private static string Display(string path) => path?.Replace("\n", "↵").Replace("\t", "⇥").Replace("\r", "␍");
 }
 
-public sealed record Revision(string Oid, string Parents, string Subject, string Author, string Date, string Refs)
+public sealed record Revision(string Oid, string Parents, string Subject, string Author, string Date, string Refs,
+    string Email, ulong AuthorTime, string Committer, string CommitterEmail, ulong CommitterTime)
 {
     public string ShortId => Oid[..Math.Min(10, Oid.Length)];
     public string Description => $"{ShortId}   {Author}   {Date}   {Refs}";
 }
+
+public sealed record Reference(string Name, string Oid, string Upstream, ulong Time);
+public sealed record TreeEntry(string Path, string Type, string Oid);
+public sealed record StashEntry(string Oid, string Parents, ulong Time, string Message);
 
 public sealed record Query
 {
     public int Version { get; init; }
     public string RepoId { get; init; }
     public string Path { get; init; }
+    public string[] Paths { get; init; }
     public string Left { get; init; }
     public string Right { get; init; }
     public bool Staged { get; init; }
     public bool Write { get; init; }
     public bool Network { get; init; }
+    public bool DateOrder { get; init; }
+    public bool FirstParent { get; init; }
+    public bool Reflog { get; init; }
+    public bool Simplify { get; init; }
+    public string[] Tips { get; init; }
+    public int ContextLines { get; init; }
+    public bool IgnoreWhitespace { get; init; }
     public int Offset { get; init; }
     public string Search { get; init; }
     public string Action { get; init; }
@@ -50,6 +63,9 @@ public sealed record Reply
     public string Fingerprint { get; init; }
     public List<Change> Changes { get; init; }
     public List<Revision> Commits { get; init; }
+    public List<Reference> References { get; init; }
+    public List<TreeEntry> Entries { get; init; }
+    public List<StashEntry> StashEntries { get; init; }
     public string[] Branches { get; init; }
     public string[] Remotes { get; init; }
     public string[] Tags { get; init; }

@@ -44,6 +44,13 @@ namespace SourceGit.Views
         {
             if (DataContext is ViewModels.WorkingCopy { Repository: { } repo, SelectedUnstaged: { Count: > 0 } selection } vm)
             {
+                if (!repo.IsLocal)
+                {
+                    RemoteMenus.Files(sender as Control, selection.Changes, repo.Remote, false);
+                    e.Handled = true;
+                    return;
+                }
+
                 var menu = CreateContextMenuForUnstagedChanges(repo, vm, selection);
                 menu?.Open(sender as Control);
                 e.Handled = true;
@@ -54,6 +61,13 @@ namespace SourceGit.Views
         {
             if (DataContext is ViewModels.WorkingCopy { Repository: { } repo, SelectedStaged: { Count: > 0 } selection } vm)
             {
+                if (!repo.IsLocal)
+                {
+                    RemoteMenus.Files(sender as Control, selection.Changes, repo.Remote, true);
+                    e.Handled = true;
+                    return;
+                }
+
                 var menu = CreateContextMenuForStagedChanges(repo, vm, selection);
                 menu?.Open(sender as Control);
                 e.Handled = true;
@@ -97,16 +111,16 @@ namespace SourceGit.Views
                     UnstagedChangesView.TakeFocus();
                     e.Handled = true;
                 }
-                else if (e.Key is Key.Delete or Key.Back)
+                else if (vm.Repository.IsLocal && e.Key is Key.Delete or Key.Back)
                 {
                     var next = UnstagedChangesView.GetNextChangeWithoutSelection();
                     vm.Discard(changes, next);
                     e.Handled = true;
                 }
-                else if (e.Key is Key.O && e.KeyModifiers == cmdKey && changes.Count == 1)
+                else if (vm.Repository.IsLocal && e.Key is Key.O && e.KeyModifiers == cmdKey && changes.Count == 1)
                 {
                     var change = changes[0];
-                    var fullpath = Native.OS.GetAbsPath(vm.Repository.FullPath, change.Path);
+                    var fullpath = vm.Repository.GetDisplayPath(change.Path);
                     if (File.Exists(fullpath))
                         Native.OS.OpenWithDefaultEditor(fullpath);
                     e.Handled = true;
@@ -117,17 +131,17 @@ namespace SourceGit.Views
                     var copyAbsPath = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
                     if (selection.IsSingleFolder)
                     {
-                        builder.Append(copyAbsPath ? Native.OS.GetAbsPath(vm.Repository.FullPath, selection.SingleFolderPath) : selection.SingleFolderPath);
+                        builder.Append(copyAbsPath ? vm.Repository.GetDisplayPath(selection.SingleFolderPath) : selection.SingleFolderPath);
                     }
                     else if (changes.Count == 1)
                     {
                         var change = changes[0];
-                        builder.Append(copyAbsPath ? Native.OS.GetAbsPath(vm.Repository.FullPath, change.Path) : change.Path);
+                        builder.Append(copyAbsPath ? vm.Repository.GetDisplayPath(change.Path) : change.Path);
                     }
                     else
                     {
                         foreach (var c in changes)
-                            builder.AppendLine(copyAbsPath ? Native.OS.GetAbsPath(vm.Repository.FullPath, c.Path) : c.Path);
+                            builder.AppendLine(copyAbsPath ? vm.Repository.GetDisplayPath(c.Path) : c.Path);
                     }
 
                     if (builder.Length > 0)
@@ -159,10 +173,10 @@ namespace SourceGit.Views
                     StagedChangesView.TakeFocus();
                     e.Handled = true;
                 }
-                else if (e.Key is Key.O && e.KeyModifiers == cmdKey && changes.Count == 1)
+                else if (vm.Repository.IsLocal && e.Key is Key.O && e.KeyModifiers == cmdKey && changes.Count == 1)
                 {
                     var change = changes[0];
-                    var fullpath = Native.OS.GetAbsPath(vm.Repository.FullPath, change.Path);
+                    var fullpath = vm.Repository.GetDisplayPath(change.Path);
                     if (File.Exists(fullpath))
                         Native.OS.OpenWithDefaultEditor(fullpath);
                     e.Handled = true;
@@ -173,17 +187,17 @@ namespace SourceGit.Views
                     var copyAbsPath = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
                     if (selection.IsSingleFolder)
                     {
-                        builder.Append(copyAbsPath ? Native.OS.GetAbsPath(vm.Repository.FullPath, selection.SingleFolderPath) : selection.SingleFolderPath);
+                        builder.Append(copyAbsPath ? vm.Repository.GetDisplayPath(selection.SingleFolderPath) : selection.SingleFolderPath);
                     }
                     else if (changes.Count == 1)
                     {
                         var change = changes[0];
-                        builder.Append(copyAbsPath ? Native.OS.GetAbsPath(vm.Repository.FullPath, change.Path) : change.Path);
+                        builder.Append(copyAbsPath ? vm.Repository.GetDisplayPath(change.Path) : change.Path);
                     }
                     else
                     {
                         foreach (var c in changes)
-                            builder.AppendLine(copyAbsPath ? Native.OS.GetAbsPath(vm.Repository.FullPath, c.Path) : c.Path);
+                            builder.AppendLine(copyAbsPath ? vm.Repository.GetDisplayPath(c.Path) : c.Path);
                     }
 
                     if (builder.Length > 0)

@@ -811,6 +811,13 @@ namespace SourceGit.Views
                     commits.Add(c);
             }
 
+            if (!repo.IsLocal)
+            {
+                RemoteMenus.Commits(CommitListContainer, repo, commits);
+                e.Handled = true;
+                return;
+            }
+
             if (selected.Count > 1)
             {
                 var menu = CreateContextMenuForMultipleCommits(repo, commits);
@@ -833,6 +840,20 @@ namespace SourceGit.Views
                 CommitListContainer.SelectedItems is { Count: 1 } &&
                 e.Source is Control { DataContext: Models.Commit c })
             {
+                if (histories.Remote is { } remote)
+                {
+                    var decorator = e.Source is CommitRefsPresenter refs ? refs.DecoratorAt(e.GetPosition(refs)) : null;
+                    if (decorator?.Type == Models.DecoratorType.LocalBranchHead)
+                        remote.RequestAction("switch", decorator.Name);
+                    else if (decorator == null && !c.IsCurrentHead)
+                    {
+                        var branches = remote.Workspace.Branches.FindAll(x => x.IsLocal && !x.IsCurrent && x.Head == c.SHA);
+                        if (branches.Count == 1)
+                            remote.RequestAction("switch", branches[0].Name);
+                    }
+                    return;
+                }
+
                 if (histories.Bisect != null)
                 {
                     histories.CheckoutCommitDetached(c);

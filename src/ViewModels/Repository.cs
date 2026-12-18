@@ -12,7 +12,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace SourceGit.ViewModels
 {
-    public class Repository : ObservableObject, Models.IRepository
+    public partial class Repository : ObservableObject, Models.IRepository
     {
         public bool IsBare
         {
@@ -596,6 +596,9 @@ namespace SourceGit.ViewModels
 
         public bool CanCreatePopup()
         {
+            if (!IsLocal)
+                return false;
+
             var page = GetOwnerPage();
             if (page == null)
                 return false;
@@ -731,6 +734,12 @@ namespace SourceGit.ViewModels
 
         public void RefreshAll()
         {
+            if (!IsLocal)
+            {
+                Remote.Refresh();
+                return;
+            }
+
             RefreshCommits();
             RefreshBranches();
             RefreshTags();
@@ -758,6 +767,12 @@ namespace SourceGit.ViewModels
 
         public async Task FetchAsync(bool autoStart)
         {
+            if (!IsLocal)
+            {
+                Remote.RequestAction("fetch");
+                return;
+            }
+
             if (!CanCreatePopup())
                 return;
 
@@ -775,6 +790,12 @@ namespace SourceGit.ViewModels
 
         public async Task PullAsync(bool autoStart)
         {
+            if (!IsLocal)
+            {
+                Remote.RequestAction("pull");
+                return;
+            }
+
             if (IsBare || !CanCreatePopup())
                 return;
 
@@ -799,6 +820,12 @@ namespace SourceGit.ViewModels
 
         public async Task PushAsync(bool autoStart)
         {
+            if (!IsLocal)
+            {
+                Remote.RequestAction("push");
+                return;
+            }
+
             if (!CanCreatePopup())
                 return;
 
@@ -1182,6 +1209,12 @@ namespace SourceGit.ViewModels
 
         public async Task StashAllAsync(bool autoStart)
         {
+            if (!IsLocal)
+            {
+                Remote.RequestAction("stash");
+                return;
+            }
+
             if (!CanCreatePopup())
                 return;
 
@@ -1262,6 +1295,12 @@ namespace SourceGit.ViewModels
 
         public void RefreshBranches()
         {
+            if (!IsLocal)
+            {
+                Remote.Refresh();
+                return;
+            }
+
             if (_cancellationRefreshBranches is { IsCancellationRequested: false })
                 _cancellationRefreshBranches.Cancel();
 
@@ -1307,6 +1346,12 @@ namespace SourceGit.ViewModels
 
         public void RefreshWorktrees()
         {
+            if (!IsLocal)
+            {
+                Remote.Refresh();
+                return;
+            }
+
             Task.Run(async () =>
             {
                 var worktrees = await new Commands.Worktree(FullPath).ReadAllAsync().ConfigureAwait(false);
@@ -1317,6 +1362,12 @@ namespace SourceGit.ViewModels
 
         public void RefreshTags()
         {
+            if (!IsLocal)
+            {
+                Remote.Refresh();
+                return;
+            }
+
             if (_cancellationRefreshTags is { IsCancellationRequested: false })
                 _cancellationRefreshTags.Cancel();
 
@@ -1338,8 +1389,27 @@ namespace SourceGit.ViewModels
             }, token);
         }
 
+        internal static void MarkMergedCommits(List<Models.Commit> commits)
+        {
+            var merged = new HashSet<string>();
+            foreach (var c in commits)
+            {
+                if (merged.Remove(c.SHA))
+                    c.IsMerged = true;
+
+                if (c.IsMerged)
+                    merged.UnionWith(c.Parents);
+            }
+        }
+
         public void RefreshCommits()
         {
+            if (!IsLocal)
+            {
+                Remote.ShowHistory();
+                return;
+            }
+
             if (_cancellationRefreshCommits is { IsCancellationRequested: false })
                 _cancellationRefreshCommits.Cancel();
 
@@ -1372,18 +1442,7 @@ namespace SourceGit.ViewModels
                     .GetResultAsync()
                     .ConfigureAwait(false);
 
-                var merged = new HashSet<string>();
-                foreach (var c in commits)
-                {
-                    if (merged.Remove(c.SHA))
-                        c.IsMerged = true;
-
-                    if (c.IsMerged)
-                    {
-                        foreach (var p in c.Parents)
-                            merged.Add(p);
-                    }
-                }
+                MarkMergedCommits(commits);
 
                 Dispatcher.UIThread.Post(() =>
                 {
@@ -1407,6 +1466,12 @@ namespace SourceGit.ViewModels
 
         public void RefreshSubmodules()
         {
+            if (!IsLocal)
+            {
+                Remote.Refresh();
+                return;
+            }
+
             if (!MayHaveSubmodules())
             {
                 if (_submodules.Count > 0)
@@ -1463,6 +1528,12 @@ namespace SourceGit.ViewModels
 
         public void RefreshWorkingCopyChanges()
         {
+            if (!IsLocal)
+            {
+                Remote.Refresh();
+                return;
+            }
+
             if (IsBare)
                 return;
 
@@ -1497,6 +1568,12 @@ namespace SourceGit.ViewModels
 
         public void RefreshStashes()
         {
+            if (!IsLocal)
+            {
+                Remote.Refresh();
+                return;
+            }
+
             if (IsBare)
                 return;
 
@@ -1524,6 +1601,12 @@ namespace SourceGit.ViewModels
 
         public void CreateNewBranch()
         {
+            if (!IsLocal)
+            {
+                Remote.RequestAction("branch");
+                return;
+            }
+
             if (_currentBranch == null)
             {
                 SendNotification("Git cannot create a branch before your first commit.", true);
@@ -1536,6 +1619,13 @@ namespace SourceGit.ViewModels
 
         public async Task CheckoutBranchAsync(Models.Branch branch)
         {
+            if (!IsLocal)
+            {
+                if (branch.IsLocal && !branch.IsCurrent)
+                    Remote.RequestAction("switch", branch.Name);
+                return;
+            }
+
             if (branch.IsLocal)
             {
                 var worktree = _worktrees.Find(x => x.IsAttachedTo(branch));
@@ -1583,6 +1673,12 @@ namespace SourceGit.ViewModels
 
         public async Task CheckoutTagAsync(Models.Tag tag)
         {
+            if (!IsLocal)
+            {
+                NavigateToCommit(tag.SHA);
+                return;
+            }
+
             var c = await new Commands.QuerySingleCommit(FullPath, tag.SHA).GetResultAsync();
             if (c != null && _histories != null)
                 await _histories.CheckoutBranchByCommitAsync(c);
@@ -1608,6 +1704,12 @@ namespace SourceGit.ViewModels
 
         public void CreateNewTag()
         {
+            if (!IsLocal)
+            {
+                Remote.RequestAction("tag");
+                return;
+            }
+
             if (_currentBranch == null)
             {
                 SendNotification("Git cannot create a tag before your first commit.", true);

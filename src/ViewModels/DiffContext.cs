@@ -73,6 +73,88 @@ namespace SourceGit.ViewModels
             LoadContent();
         }
 
+        public bool IsLocal => _remote == null;
+        public bool CanStageRemote => _stageRequest != null && _remote.CanWrite &&
+            _remote.Workspace?.WorkingCopy.DetailContext == this;
+        public bool IsBlame
+        {
+            get => _isBlame;
+            private set => SetProperty(ref _isBlame, value);
+        }
+
+        public void ShowPatch() => LoadRemote(false);
+
+        internal bool Matches(string path, bool staged) => _query is { Right: null } && _query.Path == path && _query.Staged == staged;
+
+        internal void StageRemote(TextDiffContext preview = null)
+        {
+            if (!CanStageRemote)
+                return;
+
+            int? hunk = null;
+            if (preview != null)
+            {
+                // A hunk index is valid only in the reviewed preview, never across a refresh.
+                if (preview != Content || !preview.Option.CanStageHunks || preview.SelectedChunk is not { } chunk)
+                    return;
+                hunk = preview.RemoteHunkIndex(chunk);
+                if (!hunk.HasValue)
+                    return;
+            }
+            _remote.Write(_stageRequest with { Hunk = hunk });
+        }
+
+        internal DiffContext(RemoteRepository remote, Models.Change change, string left, string right,
+            bool staged = false)
+        {
+            _remote = remote;
+            _query = new Contracts.Query { Path = change.Path, Left = left, Right = right, Staged = staged };
+            _option = right == null ? new Models.DiffOption(change, !staged) { IsRemote = true } :
+                new Models.DiffOption(left, right, change) { IsRemote = true };
+            Title = string.IsNullOrEmpty(change.OriginalPath) ? change.Path : $"{change.OriginalPath} → {change.Path}";
+            _modified = right == null && string.IsNullOrEmpty(change.OriginalPath) &&
+                (staged ? change.Index : change.WorkTree) == Models.ChangeState.Modified;
+            LoadRemote(false);
+        }
+
+        internal void LoadRemote(bool blame)
+        {
+            var version = ++_remoteVersion;
+            _query = _query with
+            {
+                ContextLines = Preferences.Instance.UseFullTextDiff ? 1000000 : UnifiedLines,
+                IgnoreWhitespace = Preferences.Instance.IgnoreWhitespaceChangesInDiff,
+            };
+            var query = _query;
+            _stageRequest = null;
+            _option.SupportsRemoteHunks = false;
+            _ = _remote.ReadAsync(async () =>
+            {
+                var reply = await _remote.CallAsync(blame ? "history.blame" : "diff.open", query);
+                if (version != _remoteVersion)
+                    return;
+                var result = blame ? null : await Task.Run(() => Commands.Diff.Parse(reply.Text));
+                if (version != _remoteVersion)
+                    return;
+                IsBlame = blame;
+                if (!blame && query.Right == null && _remote.CanWrite)
+                {
+                    _stageRequest = query with { Expected = reply.Fingerprint, Action = query.Staged ? "unstage" : "stage" };
+                    _option.SupportsRemoteHunks = _modified && !query.IgnoreWhitespace && result?.TextDiff != null;
+                }
+                IsTextDiff = result?.TextDiff != null;
+                IsIgnoreWhitespaceVisible = !blame;
+                OldMode = result?.OldMode ?? 0;
+                NewMode = result?.NewMode ?? 0;
+                if (result?.TextDiff is { } data)
+                    Content = Preferences.Instance.UseSideBySideDiff && !data.IsNewOrDeletedFile
+                        ? new TwoSideTextDiff(_option, data, _content as TextDiffContext)
+                        : new CombinedTextDiff(_option, data, _content as TextDiffContext);
+                else
+                    Content = string.IsNullOrEmpty(reply.Text) ? new Models.NoOrEOLChange() : reply.Text;
+            });
+        }
+
         public void IncrUnified()
         {
             UnifiedLines = _unifiedLines + 1;
@@ -87,12 +169,22 @@ namespace SourceGit.ViewModels
 
         public void OpenExternalMergeTool()
         {
-            new Commands.DiffTool(_repo, _option).Open();
+            if (IsLocal)
+                new Commands.DiffTool(_repo, _option).Open();
         }
 
         public void CheckSettings()
         {
             var pref = Preferences.Instance;
+            if (!IsLocal)
+            {
+                if (_query.IgnoreWhitespace != pref.IgnoreWhitespaceChangesInDiff ||
+                    _query.ContextLines != (pref.UseFullTextDiff ? 1000000 : UnifiedLines))
+                    LoadRemote(false);
+                else if (Content is TextDiffContext diff && diff.IsSideBySide() != pref.UseSideBySideDiff && !diff.Data.IsNewOrDeletedFile)
+                    Content = diff.SwitchMode();
+                return;
+            }
 
             if (Content is TextDiffContext ctx)
             {
@@ -116,6 +208,12 @@ namespace SourceGit.ViewModels
 
         private void LoadContent()
         {
+            if (!IsLocal)
+            {
+                LoadRemote(false);
+                return;
+            }
+
             if (_option.Path.EndsWith('/'))
             {
                 OldMode = 0;
@@ -380,6 +478,12 @@ namespace SourceGit.ViewModels
             }
         }
 
+        private readonly RemoteRepository _remote;
+        private readonly bool _modified;
+        private bool _isBlame;
+        private Contracts.Query _stageRequest;
+        private Contracts.Query _query;
+        private int _remoteVersion;
         private readonly int _entireFileLines = 999999999;
         private readonly string _repo;
         private readonly Models.DiffOption _option = null;

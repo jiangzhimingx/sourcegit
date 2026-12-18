@@ -102,7 +102,20 @@ namespace SourceGit.ViewModels
                             return;
                         }
 
-                        CommitMessage = new Commands.QueryCommitFullMessage(_repo.FullPath, currentBranch.Head).GetResult();
+                        if (_repo.Remote is { } remote)
+                        {
+                            var draft = CommitMessage;
+                            _ = remote.ReadAsync(async () =>
+                            {
+                                var reply = await remote.CallAsync("history.detail", new Contracts.Query { Right = currentBranch.Head });
+                                if (UseAmend && currentBranch.Head == _repo.CurrentBranch?.Head && draft == CommitMessage)
+                                    CommitMessage = reply.Text.TrimEnd();
+                            });
+                        }
+                        else
+                        {
+                            CommitMessage = new Commands.QueryCommitFullMessage(_repo.FullPath, currentBranch.Head).GetResult();
+                        }
                     }
                     else
                     {
@@ -368,6 +381,12 @@ namespace SourceGit.ViewModels
 
         public async Task StageChangesAsync(List<Models.Change> changes, Models.Change next)
         {
+            if (_repo.Remote is { } remote)
+            {
+                remote.StageFiles(changes, false);
+                return;
+            }
+
             var canStaged = await GetCanStageChangesAsync(changes);
             var count = canStaged.Count;
             if (count == 0)
@@ -405,6 +424,12 @@ namespace SourceGit.ViewModels
 
         public async Task UnstageChangesAsync(List<Models.Change> changes, Models.Change next)
         {
+            if (_repo.Remote is { } remote)
+            {
+                remote.StageFiles(changes, true);
+                return;
+            }
+
             var count = changes.Count;
             if (count == 0)
                 return;
@@ -656,6 +681,13 @@ namespace SourceGit.ViewModels
 
         public async Task CommitAsync(bool autoStage, bool autoPush)
         {
+            if (_repo.Remote is { } remote)
+            {
+                if (!autoStage && !autoPush && !string.IsNullOrWhiteSpace(CommitMessage))
+                    remote.Write(new Contracts.Query { Action = UseAmend ? "amend" : "commit", Message = CommitMessage });
+                return;
+            }
+
             if (string.IsNullOrWhiteSpace(_commitMessage))
                 return;
 
@@ -786,7 +818,7 @@ namespace SourceGit.ViewModels
 
         private List<Models.Change> GetStagedChanges(List<Models.Change> cached)
         {
-            if (_useAmend)
+            if (_repo.IsLocal && _useAmend)
             {
                 var changes = new Commands.QueryStagedChangesWithAmend(_repo.FullPath).GetResult();
                 changes.Sort((l, r) => Models.NumericSort.Compare(l.Path, r.Path));
@@ -814,6 +846,9 @@ namespace SourceGit.ViewModels
 
         private void UpdateInProgressState()
         {
+            if (!_repo.IsLocal)
+                return;
+
             var oldType = _inProgressContext != null ? _inProgressContext.GetType() : null;
 
             if (File.Exists(Path.Combine(_repo.GitDir, "CHERRY_PICK_HEAD")))
@@ -894,6 +929,8 @@ namespace SourceGit.ViewModels
 
             if (change == null)
                 DetailContext = null;
+            else if (_repo.Remote is { } remote)
+                DetailContext = new DiffContext(remote, change, null, null, !isUnstaged);
             else if (change.IsConflicted)
                 DetailContext = new Conflict(_repo, this, change);
             else

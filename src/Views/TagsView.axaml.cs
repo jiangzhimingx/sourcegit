@@ -227,6 +227,16 @@ namespace SourceGit.Views
                     CollectTagsInNode(n, selected);
             }
 
+            if (!repo.IsLocal)
+            {
+                if (selected.Count == 1)
+                {
+                    var t = selected[0];
+                    RemoteMenus.Reference(listBox, repo, t.Name, "refs/tags/" + t.Name, t.SHA, false);
+                }
+                return;
+            }
+
             if (selected.Count == 1)
             {
                 var tag = selected[0];
@@ -460,6 +470,9 @@ namespace SourceGit.Views
 
         private void OnKeyDown(object sender, KeyEventArgs e)
         {
+            if (DataContext is ViewModels.Repository { IsLocal: false } && e.Key is Key.Delete or Key.Back)
+                return;
+
             if (e.Key == Key.F && e.KeyModifiers == (OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control))
             {
                 RaiseEvent(new RoutedEventArgs(SearchRequestedEvent));

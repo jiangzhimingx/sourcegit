@@ -256,6 +256,8 @@ namespace SourceGit.Views
                 if (tree is not { DataContext: ViewModels.Repository repo })
                     break;
 
+                if (!repo.IsLocal)
+                    break;
                 var description = await new Commands.Config(repo.FullPath).GetAsync($"branch.{branch.Name}.description");
                 if (string.IsNullOrEmpty(description))
                     break;
@@ -511,7 +513,10 @@ namespace SourceGit.Views
 
             if (selected.Count == 1 && selected[0] is ViewModels.BranchTreeNode { Backend: Models.Remote remote })
             {
-                CreateContextMenuForRemote(repo, remote).Open(this);
+                if (!repo.IsLocal)
+                    RemoteMenus.Fetch(this, repo.Remote, remote.Name);
+                else
+                    CreateContextMenuForRemote(repo, remote).Open(this);
                 return;
             }
 
@@ -520,6 +525,16 @@ namespace SourceGit.Views
             {
                 if (item is ViewModels.BranchTreeNode node)
                     CollectBranchesInNode(branches, node);
+            }
+
+            if (!repo.IsLocal)
+            {
+                if (branches.Count == 1)
+                {
+                    var b = branches[0];
+                    RemoteMenus.Reference(this, repo, b.FriendlyName, b.FullName, b.Head, b.IsLocal && !b.IsCurrent);
+                }
+                return;
             }
 
             if (branches.Count == 1)
@@ -578,6 +593,9 @@ namespace SourceGit.Views
 
         private void OnTreeKeyDown(object _, KeyEventArgs e)
         {
+            if (DataContext is ViewModels.Repository { IsLocal: false } && e.Key is Key.Delete or Key.Back or Key.F2)
+                return;
+
             var cmdKey = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
             if (e.Key == Key.F && e.KeyModifiers == cmdKey)
             {

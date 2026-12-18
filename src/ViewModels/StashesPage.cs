@@ -10,6 +10,9 @@ namespace SourceGit.ViewModels
 {
     public class StashesPage : ObservableObject
     {
+        public RemoteRepository Remote => _repo.Remote;
+        public bool IsLocal => _repo.IsLocal;
+
         public List<Models.Stash> Stashes
         {
             get => _stashes;
@@ -51,6 +54,24 @@ namespace SourceGit.ViewModels
                     {
                         Changes = null;
                         _untracked.Clear();
+                    }
+                    else if (Remote != null)
+                    {
+                        Changes = null;
+                        _ = Remote.ReadAsync(async () =>
+                        {
+                            var changes = await Remote.CompareAsync(value.Parents[0], value.SHA);
+                            List<Models.Change> untracked = [];
+                            if (value.Parents.Count == 3)
+                            {
+                                untracked = await Remote.CompareAsync(null, value.Parents[2]);
+                                changes.AddRange(untracked);
+                            }
+                            if (_selectedStash != value)
+                                return;
+                            _untracked = untracked;
+                            Changes = changes;
+                        });
                     }
                     else
                     {
@@ -106,6 +127,10 @@ namespace SourceGit.ViewModels
                 {
                     if (value is not { Count: 1, HasFolder: false })
                         DiffContext = null;
+                    else if (!IsLocal)
+                        DiffContext = _untracked.Contains(value.Changes[0])
+                            ? new DiffContext(Remote, value.Changes[0], null, _selectedStash.Parents[2])
+                            : new DiffContext(Remote, value.Changes[0], _selectedStash.Parents[0], _selectedStash.SHA);
                     else if (_untracked.Contains(value.Changes[0]))
                         DiffContext = new DiffContext(_repo.FullPath, new Models.DiffOption(_selectedStash.UntrackedParent, _selectedStash.Parents[2], value.Changes[0]), _diffContext);
                     else
@@ -138,11 +163,17 @@ namespace SourceGit.ViewModels
 
         public string GetAbsPath(string path)
         {
-            return Native.OS.GetAbsPath(_repo.FullPath, path);
+            return _repo.GetDisplayPath(path);
         }
 
         public void Apply(Models.Stash stash)
         {
+            if (!IsLocal)
+            {
+                Remote.RequestAction("stash-apply", stash.Name);
+                return;
+            }
+
             if (_repo.CanCreatePopup())
                 _repo.ShowPopup(new ApplyStash(_repo, stash));
         }

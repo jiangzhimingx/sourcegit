@@ -113,45 +113,61 @@ public sealed partial class RepositorySession
         if (action is "stage" or "unstage")
         {
             var unstage = action == "unstage";
-            var change = info.Changes.Find(x => x.Path == q.Path);
-            if (change == null || !(unstage ? change.IsStaged : change.IsUnstaged))
-                throw Stale();
-            if (change.IsUnmerged && (unstage || q.Hunk != null))
+            var selection = q.Paths ?? [ValidatePath(q.Path)];
+            if (selection.Length is 0 or > 512 || selection.Distinct().Count() != selection.Length ||
+                (q.Paths != null && (q.Hunk != null || q.Path != null || q.Expected != null)))
                 throw Invalid();
-            CheckScope(change.Path, info.Changes);
-            if (change.OriginalPath != null)
-                CheckScope(change.OriginalPath, info.Changes);
 
-            var diff = await DiffAsync(new() { Path = q.Path, Staged = unstage }, ct);
-            if (q.Expected != null && q.Expected != diff.Fingerprint)
-                throw Stale();
-            proof += diff.Fingerprint;
-            description += "\n" + change.Label;
-            if (change.IsUnmerged)
+            var paths = new List<string>();
+            var fingerprints = new List<string>();
+            Command partial = null;
+            foreach (var path in selection)
             {
-                description += "\nMark this conflict as resolved using the working tree.";
-                proof += Hash(await Run(["diff", "--ours", "--full-index", "--no-ext-diff", "--no-textconv", "--", q.Path], ct));
-            }
-            if (q.Hunk is int hunk)
-            {
-                if ((unstage ? change.Index : change.Worktree) != "M" || change.OriginalPath != null)
+                ValidatePath(path);
+                var change = info.Changes.Find(x => x.Path == path);
+                if (change == null || !(unstage ? change.IsStaged : change.IsUnstaged))
+                    throw Stale();
+                if (change.IsUnmerged && (unstage || q.Hunk != null))
                     throw Invalid();
-                var patch = SelectHunk(diff.Text, hunk);
-                string[] args = unstage ? ["apply", "--cached", "--reverse"] : ["apply", "--cached"];
-                await _git.RunAsync([..args, "--check"], ct, patch);
-                command = new(args, patch);
-                description += $"\n@@ {hunk + 1}";
-            }
-            else
-            {
-                // Git 2.25's rm lacks --pathspec-from-file. Git.RunAsync passes literal argv entries.
-                var paths = new List<string> { q.Path };
+                CheckScope(change.Path, info.Changes);
+                if (change.OriginalPath != null)
+                    CheckScope(change.OriginalPath, info.Changes);
+
+                if (q.Hunk != null && q.IgnoreWhitespace)
+                    throw Invalid();
+                var diff = await DiffAsync(new()
+                {
+                    Path = path, Staged = unstage, ContextLines = q.ContextLines, IgnoreWhitespace = q.IgnoreWhitespace
+                }, ct);
+                if (q.Expected != null && q.Expected != diff.Fingerprint)
+                    throw Stale();
+                fingerprints.Add(diff.Fingerprint);
+                if (q.IgnoreWhitespace)
+                    fingerprints.Add((await DiffAsync(new() { Path = path, Staged = unstage }, ct)).Fingerprint);
+                description += "\n" + change.Label;
+                if (change.IsUnmerged)
+                {
+                    description += "\nMark this conflict as resolved using the working tree.";
+                    fingerprints.Add(Hash(await Run(["diff", "--ours", "--full-index", "--no-ext-diff", "--no-textconv", "--", path], ct)));
+                }
+                if (q.Hunk is int hunk)
+                {
+                    if ((unstage ? change.Index : change.Worktree) != "M" || change.OriginalPath != null)
+                        throw Invalid();
+                    var patch = SelectHunk(diff.Text, hunk);
+                    string[] args = unstage ? ["apply", "--cached", "--reverse"] : ["apply", "--cached"];
+                    await _git.RunAsync([..args, "--check"], ct, patch);
+                    partial = new(args, patch);
+                    description += $"\n@@ {hunk + 1}";
+                }
+                paths.Add(path);
                 if (change.OriginalPath != null && (unstage ? change.Index : change.Worktree) == "R")
                     paths.Add(change.OriginalPath);
-                string[] args = !unstage ? ["add", "-A"] :
-                    info.Head == "(initial)" ? ["rm", "--cached"] : ["restore", "--staged"];
-                command = new([..args, "--", ..paths]);
             }
+            proof += string.Concat(fingerprints);
+            string[] commandArgs = !unstage ? ["add", "-A"] :
+                info.Head == "(initial)" ? ["rm", "--cached"] : ["restore", "--staged"];
+            command = partial ?? new([..commandArgs, "--", ..paths]);
         }
         else
         {

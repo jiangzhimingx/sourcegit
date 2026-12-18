@@ -38,10 +38,20 @@ namespace SourceGit.Commands
         private const int MAX_INLINE_CONTENT_LENGTH = 1024;
         private const int MAX_INLINE_CHUNKS_PER_LINE = 16;
 
-        public Diff(string repo, Models.DiffOption opt, int numContextLines, bool ignoreWhitespace, bool ignoreCRAtEOL)
+        private Diff()
         {
             _result.TextDiff = new Models.TextDiff();
+        }
 
+        public static Models.DiffResult Parse(string patch)
+        {
+            var parser = new Diff();
+            parser.ParseBuffer(Encoding.UTF8.GetBytes(patch));
+            return parser.Finish();
+        }
+
+        public Diff(string repo, Models.DiffOption opt, int numContextLines, bool ignoreWhitespace, bool ignoreCRAtEOL) : this()
+        {
             WorkingDirectory = repo;
             Context = repo;
 
@@ -69,25 +79,7 @@ namespace SourceGit.Commands
                 await proc.StandardOutput.BaseStream.CopyToAsync(ms, CancellationToken).ConfigureAwait(false);
 
                 if (ms.TryGetBuffer(out var buffer))
-                {
-                    var start = buffer.Offset;
-                    var end = buffer.Offset + buffer.Count;
-                    while (start < end)
-                    {
-                        var lineEnd = Array.IndexOf(buffer.Array, (byte)'\n', start);
-                        if (lineEnd < 0)
-                        {
-                            ParseLine(buffer[start..]);
-                            break;
-                        }
-
-                        ParseLine(buffer[start..lineEnd]);
-                        if (_result.IsBinary)
-                            break;
-
-                        start = lineEnd + 1;
-                    }
-                }
+                    ParseBuffer(buffer);
 
                 await proc.WaitForExitAsync(CancellationToken).ConfigureAwait(false);
             }
@@ -95,6 +87,34 @@ namespace SourceGit.Commands
             {
                 // Ignore exceptions.
             }
+
+            return Finish();
+        }
+
+        private void ParseBuffer(ArraySegment<byte> buffer)
+        {
+            var start = 0;
+            var end = buffer.Count;
+            while (start < end)
+            {
+                var lineEnd = Array.IndexOf(buffer.Array, (byte)'\n', buffer.Offset + start, end - start);
+                if (lineEnd < 0)
+                {
+                    ParseLine(buffer[start..]);
+                    break;
+                }
+
+                lineEnd -= buffer.Offset;
+                ParseLine(buffer[start..lineEnd]);
+                if (_result.IsBinary)
+                    break;
+
+                start = lineEnd + 1;
+            }
+        }
+
+        private Models.DiffResult Finish()
+        {
 
             if (_isLFS || _result.IsBinary || _result.TextDiff.Lines.Count == 0)
             {

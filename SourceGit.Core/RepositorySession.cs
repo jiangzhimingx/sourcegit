@@ -30,7 +30,10 @@ public sealed partial class RepositorySession : IRepositorySession
             "repo.refresh" => await RefreshAsync(cancellation),
             "history.page" => await HistoryAsync(query, cancellation),
             "history.compare" => await CompareAsync(query, cancellation),
-            "history.detail" => new() { Text = await Run(["show", "--no-patch", "--format=fuller", Oid(query.Right)], cancellation) },
+            "history.detail" => new() { Text = await Run(["show", "--no-patch", "--format=%B", Oid(query.Right)], cancellation) },
+            "history.tree" => await TreeAsync(query, cancellation),
+            "history.files" => new() { Text = await Run(["ls-tree", "-rz", "--name-only", Oid(query.Right)], cancellation) },
+            "history.blob" => new() { Text = await Run(["cat-file", "blob", $"{Oid(query.Right)}:{ValidatePath(query.Path)}"], cancellation) },
             "history.blame" => new() { Text = await Run(["blame", "--", ValidatePath(query.Path)], cancellation) },
             "diff.open" => await DiffAsync(query, cancellation),
             "working.plan" when _write => await PlanAsync(query, cancellation),
@@ -117,12 +120,22 @@ public sealed partial class RepositorySession : IRepositorySession
     private async Task<Reply> RefreshAsync(CancellationToken ct)
     {
         var status = await StatusAsync(ct);
-        var stashes = await Run(["stash", "list", "--format=%gd %H %s", "-100"], ct);
+        var stashes = await Run(["stash", "list", "--format=%gd%x00%H%x00%s%x00%P%x00%ct", "-100"], ct);
         var records = status.Split('\0');
         var branch = records.First(x => x.StartsWith("# branch.head ", StringComparison.Ordinal))[14..];
         var head = records.First(x => x.StartsWith("# branch.oid ", StringComparison.Ordinal))[13..];
         string[] Lines(string s) => s.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        var refs = Lines(await Run(["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags"], ct));
+        var refs = new List<Reference>();
+        var listing = await Run(["for-each-ref", "--format=%(refname)%00%(objectname)%00%(*objectname)%00%(upstream)%00%(creatordate:unix)",
+            "refs/heads", "refs/remotes", "refs/tags"], ct);
+        foreach (var line in Lines(listing))
+        {
+            var fields = line.Split('\0');
+            ulong.TryParse(fields[4], out var time);
+            refs.Add(new(fields[0], fields[2].Length > 0 ? fields[2] : fields[1], fields[3], time));
+        }
+        var names = refs.Select(x => x.Name);
+        var entries = Lines(stashes).Select(line => line.Split('\0')).ToList();
         return new()
         {
             RepoId = _id,
@@ -131,10 +144,12 @@ public sealed partial class RepositorySession : IRepositorySession
             Branch = branch,
             State = InProgress(),
             Changes = GitChanges.Status(status),
-            Branches = refs.Where(x => !x.StartsWith("refs/tags/", StringComparison.Ordinal)).ToArray(),
-            Tags = refs.Where(x => x.StartsWith("refs/tags/", StringComparison.Ordinal)).ToArray(),
+            References = refs,
+            Branches = names.Where(x => !x.StartsWith("refs/tags/", StringComparison.Ordinal)).ToArray(),
+            Tags = names.Where(x => x.StartsWith("refs/tags/", StringComparison.Ordinal)).ToArray(),
             Remotes = Lines(await Run(["remote"], ct)),
-            Stashes = Lines(stashes),
+            Stashes = entries.Select(x => $"{x[0]} {x[1]} {x[2]}").ToArray(),
+            StashEntries = entries.ConvertAll(x => new StashEntry(x[1], x[3], ulong.Parse(x[4]), x[2])),
             Fingerprint = Hash(status + stashes)
         };
     }
@@ -159,18 +174,60 @@ public sealed partial class RepositorySession : IRepositorySession
     {
         if (q.Offset < 0 || q.Offset > 10000000 || q.Search?.Length > 256)
             throw new RepositoryException("Invalid history query.");
-        var args = new List<string> { "log", "--all", "--topo-order", "--no-show-signature", "--decorate=short",
-            "--format=%H%x00%P%x00%s%x00%an%x00%as%x00%D", "-z", "-201", $"--skip={q.Offset}" };
-        if (!string.IsNullOrEmpty(q.Search))
-            args.AddRange(["--fixed-strings", "-i", $"--grep={q.Search}"]);
+        var args = new List<string> { "log", q.DateOrder ? "--date-order" : "--topo-order", "--no-show-signature", "--decorate=full",
+            "--format=%H%x00%P%x00%s%x00%an%x00%as%x00%D%x00%ae%x00%at%x00%cn%x00%ce%x00%ct", "-z", "-201", $"--skip={q.Offset}" };
+        if (q.FirstParent)
+            args.Add("--first-parent");
+        if (q.Simplify)
+            args.Add("--simplify-by-decoration");
+        if (q.Reflog)
+            args.Add("--reflog");
+        if (q.Action == "sha")
+        {
+            if (q.Search?.Length is not (>= 6 and <= 64) || !q.Search.All(Uri.IsHexDigit))
+                throw new RepositoryException("Expected a commit ID.");
+            args.Add(Oid((await Run(["rev-parse", "--verify", $"{q.Search}^{{commit}}"], ct)).Trim()));
+        }
+        else if (q.Right != null)
+            args.Add(Oid(q.Right));
+        else if (q.Tips != null)
+        {
+            if (q.Tips.Length == 0)
+                return new() { Commits = [] };
+            if (q.Tips.Length > 4096)
+                throw new RepositoryException("Too many history tips.");
+            args.AddRange(q.Tips.Select(Oid));
+        }
+        else
+            args.AddRange(["--exclude=refs/stash", "--all"]);
+        if (!string.IsNullOrEmpty(q.Search) && q.Action == "content")
+            args.Add($"-S{q.Search}");
+        else if (!string.IsNullOrEmpty(q.Search) && q.Action != "sha")
+            args.AddRange(["--fixed-strings", "-i", q.Action == "author" ? $"--author={q.Search}" : $"--grep={q.Search}"]);
         if (q.Path != null)
             args.AddRange(["--", q.Path]);
 
         string[] fields = (await Run([..args], ct)).Split('\0');
         List<Revision> commits = [];
-        for (int i = 0; i + 5 < fields.Length && commits.Count < 200; i += 6)
-            commits.Add(new(fields[i], fields[i + 1], fields[i + 2], fields[i + 3], fields[i + 4], fields[i + 5]));
-        return new() { Commits = commits, More = fields.Length > 1201 };
+        for (int i = 0; i + 10 < fields.Length && commits.Count < 200; i += 11)
+            commits.Add(new(fields[i], fields[i + 1], fields[i + 2], fields[i + 3], fields[i + 4], fields[i + 5],
+                fields[i + 6], ulong.Parse(fields[i + 7]), fields[i + 8], fields[i + 9], ulong.Parse(fields[i + 10])));
+        return new() { Commits = commits, More = fields.Length > 2201 };
+    }
+
+    private async Task<Reply> TreeAsync(Query q, CancellationToken ct)
+    {
+        var args = new List<string> { "ls-tree", "-z", Oid(q.Right) };
+        if (q.Path != null)
+            args.AddRange(["--", q.Path + "/"]);
+        var entries = new List<TreeEntry>();
+        foreach (var line in (await Run([..args], ct)).Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var tab = line.IndexOf('\t');
+            var meta = line[..tab].Split(' ');
+            entries.Add(new(line[(tab + 1)..], meta[1], meta[2]));
+        }
+        return new() { Entries = entries };
     }
 
     private static string Oid(string value)
@@ -228,6 +285,13 @@ public sealed partial class RepositorySession : IRepositorySession
                 throw new RepositoryException("Open nested repositories separately.");
             args.Add("--no-index");
         }
+
+        if (q.ContextLines is < 0 or > 1000000)
+            throw new RepositoryException("Invalid number of context lines.");
+        if (q.ContextLines > 0)
+            args.Add($"--unified={q.ContextLines}");
+        if (q.IgnoreWhitespace)
+            args.AddRange(["--ignore-space-change", "--ignore-blank-lines"]);
 
         args.Add("--");
         if (untracked)

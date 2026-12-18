@@ -494,6 +494,9 @@ namespace SourceGit.Views
 
         private async void OnOpenCommitMessagePicker(object sender, RoutedEventArgs e)
         {
+            if (DataContext is ViewModels.WorkingCopy { Repository.IsLocal: false })
+                return;
+
             if (sender is Button button && DataContext is ViewModels.WorkingCopy vm && _showAdvancedOptions)
             {
                 var repo = vm.Repository;
@@ -629,6 +632,9 @@ namespace SourceGit.Views
 
         private void OnOpenOpenAIHelper(object sender, RoutedEventArgs e)
         {
+            if (DataContext is ViewModels.WorkingCopy { Repository.IsLocal: false })
+                return;
+
             if (DataContext is ViewModels.WorkingCopy vm && sender is Button button && _showAdvancedOptions)
             {
                 var repo = vm.Repository;
@@ -702,6 +708,9 @@ namespace SourceGit.Views
 
         private void OnOpenIssueLinks(object sender, RoutedEventArgs e)
         {
+            if (DataContext is ViewModels.WorkingCopy { Repository.IsLocal: false })
+                return;
+
             if (sender is Button button && DataContext is ViewModels.WorkingCopy vm && _showAdvancedOptions)
             {
                 var message = vm.CommitMessage ?? string.Empty;

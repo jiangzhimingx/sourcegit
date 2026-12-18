@@ -23,7 +23,9 @@ namespace SourceGit.Views
             if (sender is not ChangeCollectionView { Selection: { Count: > 0 } selection } view)
                 return;
 
-            if (selection.IsSingleFolder)
+            if (DataContext is ViewModels.CommitDetail { Repository.IsLocal: false })
+                RemoteMenus.Files(view, selection.Changes);
+            else if (selection.IsSingleFolder)
                 CreateChangeContextMenuByFolder(selection.SingleFolderPath, selection.Changes)?.Open(view);
             else if (selection.Changes.Count > 1)
                 CreateMultipleChangesContextMenu(selection.Changes)?.Open(view);

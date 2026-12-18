@@ -251,7 +251,8 @@ namespace SourceGit.Views
                     return;
                 }
 
-                if (vm.ActivePage.Data is ViewModels.Repository repo)
+                var workspace = vm.ActivePage.Data as ViewModels.Repository ?? (vm.ActivePage.Data as ViewModels.RemoteRepository)?.Workspace;
+                if (workspace is { } repo)
                 {
                     switch (e.Key)
                     {
@@ -267,7 +268,7 @@ namespace SourceGit.Views
                             repo.SelectedViewIndex = 2;
                             e.Handled = true;
                             return;
-                        case Key.P when e.KeyModifiers.HasFlag(KeyModifiers.Shift):
+                        case Key.P when repo.IsLocal && e.KeyModifiers.HasFlag(KeyModifiers.Shift):
                             vm.CommandPalette = new ViewModels.RepositoryCommandPalette(repo);
                             e.Handled = true;
                             return;
@@ -285,7 +286,7 @@ namespace SourceGit.Views
                                 repo.ShowPopup(new ViewModels.CreateTag(repo, tc));
                             e.Handled = true;
                             return;
-                        case Key.E:
+                        case Key.E when repo.IsLocal:
                             Native.OS.OpenInFileManager(repo.FullPath);
                             e.Handled = true;
                             return;

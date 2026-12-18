@@ -7,6 +7,8 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using SourceGit;
 using SourceGit.ViewModels;
+using Views = SourceGit.Views;
+using Models = SourceGit.Models;
 
 if (SourceGit.RemoteClient.SshPassword.TryRespond(args, out var exitCode))
     return exitCode;
@@ -33,7 +35,7 @@ var window = new Window
 {
     Width = 1100,
     Height = 700,
-    Content = new SourceGit.Views.RemoteRepository { DataContext = vm },
+    Content = new Views.LauncherPage { DataContext = new LauncherPage { Data = vm } },
 };
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
 int code = 1;
@@ -57,7 +59,7 @@ async Task UntilAsync(Func<bool> condition)
         if (condition())
             return;
     }
-    throw new TimeoutException($"Loaded {vm.Commits.Count} commits, {vm.Selection.Count} selected. {vm.Subtitle}\n{vm.Preview}");
+    throw new TimeoutException($"Connected {vm.Connected}, selected {vm.Workspace?.Histories.SelectedCommits.Count}, detail {vm.Workspace?.Histories.DetailContext}");
 }
 
 Dispatcher.UIThread.Post(async () =>
@@ -123,45 +125,82 @@ Dispatcher.UIThread.Post(async () =>
         await Task.Delay(120);
         Capture("detected");
         vm.Connect();
-        await UntilAsync(() => vm.Connected && !vm.Busy && vm.CanStage);
+        await UntilAsync(() => vm.Connected && !vm.Busy && vm.Workspace?.Histories.Commits.Count > 0);
+        var repo = vm.Workspace;
+        var history = repo.Histories;
+        var working = repo.WorkingCopy;
+        DiffContext Patch() => working.DetailContext as DiffContext;
+        bool HasChange(DiffContext diff, string added, string removed) =>
+            diff?.Content is TextDiffContext text &&
+            text.Data.Lines.Any(l => l.Type == Models.TextDiffLineType.Added && l.Content == added) &&
+            text.Data.Lines.Any(l => l.Type == Models.TextDiffLineType.Deleted && l.Content == removed);
+        bool Visible<T>() where T : Control => window.GetVisualDescendants().OfType<T>().Any(x => x.IsEffectivelyVisible);
+        if (repo.IsLocal || repo.CurrentBranch?.Name != "main" || repo.LocalBranchesCount != 2 ||
+            repo.Tags.Single().SHA != history.Commits[^1].SHA || repo.StashesCount != 1)
+            throw new Exception("Missing remote branches, tags or stashes.");
+
+        repo.SelectedViewIndex = 1;
+        await UntilAsync(() => Visible<Views.WorkingCopy>() && Visible<Views.RepositoryToolbar>());
+        working.SelectedUnstaged = new(new[] { working.Unstaged.Single(x => x.Path == "file") });
+        await UntilAsync(() => Patch()?.CanStageRemote == true && Visible<Views.DiffView>());
         Capture("working");
-        if (!vm.HasHunks || vm.Hunks.Length < 2)
-            throw new Exception("Expected a stageable hunk.");
-        vm.SelectedHunk = 1;
-        vm.Refresh();
-        await UntilAsync(() => !vm.Busy && vm.CanStage);
-        if (vm.SelectedHunk != 1)
-            throw new Exception("Refresh changed hunk choice to the entire file.");
+        var reviewed = Patch();
+        var text = (TextDiffContext)reviewed.Content;
+        var (start, end) = text.FindRangeByIndex(text.Data.Lines, 1);
+        var chunk = new TextDiffSelectedChunk(0, 80, start, end, true, false);
+        if (!text.Option.CanStageHunks || text.Option.CanDiscard || text.RemoteHunkIndex(chunk) != 0 ||
+            text.RemoteHunkIndex(chunk with { StartIdx = start + 1 }) != null)
+            throw new Exception("Expected an exact Git hunk, without local patch actions.");
+        text.SelectedChunk = chunk;
+        await Task.Delay(100);
+        if (!window.GetVisualDescendants().OfType<Button>().Any(x => x.Name == "BtnStageChunk" && x.IsEffectivelyVisible))
+            throw new Exception("Missing working copy hunk button.");
         await File.AppendAllTextAsync(Path.Combine(vm.Root, "file"), "different\n");
         vm.Refresh();
-        await Task.Delay(1200);
-        vm.Refresh();
-        await Task.Delay(600);
-        if (vm.SelectedHunk != -1 || vm.CanStage)
-            throw new Exception("External edit implicitly selected the entire file.");
-        vm.SelectedHunk = 0;
-        if (!vm.CanStage)
-            throw new Exception("Explicit file selection did not re-enable staging.");
-        vm.ShowHistory();
-        await UntilAsync(() => !vm.Busy && vm.History && vm.Selection.Count == 1 && vm.Preview?.Contains("+new") == true);
+        await UntilAsync(() => !vm.Busy && Patch()?.CanStageRemote == true &&
+            Patch().Content is TextDiffContext updated && updated.Data.Lines.Any(x => x.Content == "different"));
+        if (reviewed.CanStageRemote)
+            throw new Exception("External edit left the stale hunk enabled.");
+        repo.SelectedViewIndex = 0;
+        await UntilAsync(() => Visible<Views.HistoriesCommitList>() && Visible<Views.CommitGraph>());
+        var list = window.GetVisualDescendants().OfType<Views.HistoriesCommitList>().Single();
+        list.SelectedItem = history.Commits[0];
+        await UntilAsync(() => history.DetailContext is CommitDetail { Changes.Count: > 0 });
+        var detail = (CommitDetail)history.DetailContext;
         Capture("history");
-        var list = window.GetVisualDescendants().OfType<ListBox>().Single(l => l.ItemsSource == vm.Commits);
-        var last = list.ContainerFromIndex(vm.Commits.Count - 1);
-        var point = last.TranslatePoint(new Point(10, 10), window).Value;
+        detail.ActiveTabIndex = 1;
+        await UntilAsync(() => HasChange(detail.DiffContext, "new", "middle"));
+        detail.ActiveTabIndex = 2;
+        var tree = await detail.GetRevisionFilesUnderFolderAsync("");
+        await detail.ViewRevisionFileAsync(tree.Single(f => f.Path == "file"));
+        if (detail.ViewRevisionFileContent is not Models.RevisionTextFile { Content: "new\n" })
+            throw new Exception("Remote revision file was not read from the commit.");
+        detail.ActiveTabIndex = 1;
+        var last = list.GetVisualDescendants().OfType<DataGridRow>().Single(row => row.DataContext == history.Commits[^1]);
+        var point = last.TranslatePoint(new Point(110, 10), window).Value;
         window.MouseDown(point, MouseButton.Left, RawInputModifiers.Control);
         window.MouseUp(point, MouseButton.Left, RawInputModifiers.Control);
-        await UntilAsync(() => vm.CanSwap && vm.Preview?.Contains("+new") == true && vm.Preview.Contains("-old"));
+        await UntilAsync(() => history.DetailContext is RevisionCompare cmp && HasChange(cmp.DiffContext, "new", "old"));
         Capture("compare");
-        vm.Swap();
-        await UntilAsync(() => vm.Preview?.Contains("-new") == true);
-        vm.CompareBase = vm.Commits[^1];
-        vm.Search = "new";
-        vm.ShowHistory();
-        await UntilAsync(() => vm.Commits.Count == 1 && vm.Preview?.Contains("-middle") == true);
-        vm.CompareWithBase(vm.Commits[0]);
-        await UntilAsync(() => vm.Preview?.Contains("-old") == true && vm.Preview.Contains("+new"));
-        vm.ShowWorking();
-        await UntilAsync(() => vm.CanStage);
+        Preferences.Instance.UseSideBySideDiff = true;
+        ((RevisionCompare)history.DetailContext).DiffContext.CheckSettings();
+        await UntilAsync(() => ((RevisionCompare)history.DetailContext).DiffContext.Content is TwoSideTextDiff);
+        Capture("split");
+        Preferences.Instance.UseSideBySideDiff = false;
+        var comparison = (RevisionCompare)history.DetailContext;
+        comparison.Swap();
+        await UntilAsync(() => HasChange(comparison.DiffContext, "old", "new"));
+        history.IsSearchingCommits = true;
+        history.SearchCommitContext.Filter = "middle";
+        history.SearchCommitContext.StartSearch();
+        await UntilAsync(() => history.SearchCommitContext.Results is { Count: 1 });
+        history.IsSearchingCommits = false;
+        history.Compare(history.Commits[^1], history.Commits[0]);
+        await UntilAsync(() => history.DetailContext is RevisionCompare cmp && HasChange(cmp.DiffContext, "new", "old"));
+        repo.SelectedViewIndex = 2;
+        repo.StashesPage.SelectedStash = repo.StashesPage.Stashes.Single();
+        await UntilAsync(() => Visible<Views.StashesPage>() && repo.StashesPage.DiffContext?.Content is TextDiffContext);
+        Capture("stash");
         vm.Disconnect();
         if (vm.Connected)
             throw new Exception("Disconnect failed.");
@@ -172,16 +211,44 @@ Dispatcher.UIThread.Post(async () =>
         await UntilAsync(() => vm.Host == args[0] && vm.Root == args[1]);
         if (vm.AllowWrites || vm.AllowNetwork || vm.HasSavedPassword)
             throw new Exception("Saved profiles must not elevate access.");
+        vm.Connect();
+        await UntilAsync(() => vm.Connected && !vm.Busy);
+        if (vm.Workspace.CanEdit || vm.Workspace.CanSync || vm.Workspace == repo)
+            throw new Exception("Reconnecting reused an old workspace or its permissions.");
+        vm.Workspace.SelectedViewIndex = 1;
+        var readOnly = vm.Workspace.WorkingCopy;
+        readOnly.SelectedUnstaged = new(new[] { readOnly.Unstaged.Single(x => x.Path == "file") });
+        await UntilAsync(() => readOnly.DetailContext is DiffContext { Content: TextDiffContext });
+        if (readOnly.DetailContext is not DiffContext { CanStageRemote: false, Content: TextDiffContext { Option.CanStageHunks: false } })
+            throw new Exception("Read-only connections cannot stage hunks.");
+        vm.Disconnect();
         vm.ForgetConnection();
         await UntilAsync(() => !vm.Busy && vm.SavedConnections.Count == 0);
         var launcher = new Launcher(null);
         launcher.OpenSSH();
         launcher.OpenRepositoryInTab(args[1], null);
+        var local = (Repository)launcher.ActivePage.Data;
+        window.Content = new Views.LauncherPage { DataContext = launcher.ActivePage };
+        local.SelectedViewIndex = 0;
+        await UntilAsync(() => Visible<Views.CommitGraph>() && Visible<Views.RepositoryToolbar>() &&
+            local.Histories.Commits.Count > 0 && local.CurrentBranch != null);
+        if (!local.IsLocal || local.CurrentBranch.Head != repo.CurrentBranch.Head ||
+            !local.Histories.Commits.Select(c => c.SHA).SequenceEqual(history.Commits.Select(c => c.SHA)))
+            throw new Exception("Local and remote graphs diverged for the same repository.");
+        local.Histories.SelectedCommits = [local.Histories.Commits[0], local.Histories.Commits[^1]];
+        await UntilAsync(() => local.Histories.DetailContext is RevisionCompare cmp && HasChange(cmp.DiffContext, "new", "old"));
+        Capture("local-compare");
+        local.SelectedViewIndex = 1;
+        await UntilAsync(() => Visible<Views.WorkingCopy>() && local.WorkingCopy.Unstaged.Any(c => c.Path == "file"));
+        local.WorkingCopy.SelectedUnstaged = new(new[] { local.WorkingCopy.Unstaged.Single(x => x.Path == "file") });
+        await UntilAsync(() => local.WorkingCopy.DetailContext is DiffContext { Content: TextDiffContext });
+        Capture("local-working");
+        window.Content = null;
         launcher.OpenSubRepository(launcher.ActivePage, Path.Combine(args[1], "nested"));
         if (launcher.ActiveWorkspace.Repositories.Count != 2 || launcher.Pages.Count != 3)
             throw new Exception("SSH tab corrupted the local workspace order.");
         launcher.CloseAll();
-        Console.WriteLine("Desktop working tree, history, Ctrl+click, swap and disconnect passed.");
+        Console.WriteLine("Shared local and remote workspace, hunk, graph, comparison, files, search, stashes and read-only reconnect passed.");
         code = 0;
     }
     catch (Exception e)

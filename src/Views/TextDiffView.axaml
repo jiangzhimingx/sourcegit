@@ -137,7 +137,7 @@
         </TextBlock>
       </Button>
 
-      <Button Classes="flat" x:Name="BtnDiscardChunk" BorderBrush="{DynamicResource Brush.FlatButton.FloatingBorder}" Margin="8,0,0,0" Click="OnDiscardChunk" IsVisible="{Binding Option.IsUnstaged}">
+      <Button Classes="flat" x:Name="BtnDiscardChunk" BorderBrush="{DynamicResource Brush.FlatButton.FloatingBorder}" Margin="8,0,0,0" Click="OnDiscardChunk" IsVisible="{Binding Option.CanDiscard}">
         <TextBlock>
           <Run Text="{DynamicResource Text.Hunk.Discard}"/>
           <Run Text=" "/>

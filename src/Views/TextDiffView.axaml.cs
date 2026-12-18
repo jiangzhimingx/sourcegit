@@ -766,7 +766,7 @@ namespace SourceGit.Views
 
         private void OnTextViewPointerChanged(object sender, PointerEventArgs e)
         {
-            if (DataContext is not ViewModels.TextDiffContext { Option: { IsLocalChange: true } })
+            if (DataContext is not ViewModels.TextDiffContext { Option: { CanStageHunks: true } })
                 return;
 
             if (sender is not TextView view)
@@ -809,7 +809,7 @@ namespace SourceGit.Views
 
         private void OnTextViewPointerWheelChanged(object sender, PointerWheelEventArgs e)
         {
-            if (DataContext is not ViewModels.TextDiffContext { Option: { IsLocalChange: true } })
+            if (DataContext is not ViewModels.TextDiffContext { Option: { CanStageHunks: true } })
                 return;
 
             if (sender is not TextView view)
@@ -858,6 +858,9 @@ namespace SourceGit.Views
 
         protected void TrySetChunk(ViewModels.TextDiffSelectedChunk chunk)
         {
+            if (chunk != null && DataContext is ViewModels.TextDiffContext { Option.IsRemote: true } ctx &&
+                !ctx.RemoteHunkIndex(chunk).HasValue)
+                chunk = null;
             if (ViewModels.TextDiffSelectedChunk.IsChanged(SelectedChunk, chunk))
                 SelectedChunk = chunk;
         }
@@ -1700,6 +1703,13 @@ namespace SourceGit.Views
             if (DataContext is not ViewModels.TextDiffContext { SelectedChunk: { } chunk, Data: { } diff, Option: { } option } vm)
                 return;
 
+            if (option.IsRemote)
+            {
+                if (option.IsUnstaged && this.FindAncestorOfType<DiffView>()?.DataContext is ViewModels.DiffContext context)
+                    context.StageRemote(vm);
+                return;
+            }
+
             if (!option.IsLocalChange || !option.IsUnstaged)
                 return;
 
@@ -1725,6 +1735,13 @@ namespace SourceGit.Views
         {
             if (DataContext is not ViewModels.TextDiffContext { SelectedChunk: { } chunk, Data: { } diff, Option: { } option } vm)
                 return;
+
+            if (option.IsRemote)
+            {
+                if (!option.IsUnstaged && this.FindAncestorOfType<DiffView>()?.DataContext is ViewModels.DiffContext context)
+                    context.StageRemote(vm);
+                return;
+            }
 
             if (!option.IsLocalChange || option.IsUnstaged)
                 return;

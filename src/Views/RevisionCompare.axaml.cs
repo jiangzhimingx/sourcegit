@@ -20,6 +20,13 @@ namespace SourceGit.Views
         {
             if (DataContext is ViewModels.RevisionCompare { ChangeSelection: { Count: > 0 } selection } vm)
             {
+                if (!vm.IsLocal)
+                {
+                    RemoteMenus.Files(sender as Control, selection.Changes);
+                    e.Handled = true;
+                    return;
+                }
+
                 var patch = new MenuItem();
                 patch.Header = App.Text("FileCM.SaveAsPatch");
                 patch.Icon = this.CreateMenuIcon("Icons.Save");
