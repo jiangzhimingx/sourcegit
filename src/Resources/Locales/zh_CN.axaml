@@ -817,6 +817,18 @@
   <x:String x:Key="Text.RenameBranch.Name.Placeholder" xml:space="preserve">新的分支名不能与现有分支名相同</x:String>
   <x:String x:Key="Text.RenameBranch.Target" xml:space="preserve">分支 ：</x:String>
   <x:String x:Key="Text.RemoteSSH.CompareWith" xml:space="preserve">对比 {0} → {1}</x:String>
+  <x:String x:Key="Text.RemoteSSH.Servers" xml:space="preserve">已连接的服务器</x:String>
+  <x:String x:Key="Text.RemoteSSH.ConnectHint" xml:space="preserve">连接后再选择远程仓库。</x:String>
+  <x:String x:Key="Text.RemoteSSH.OpenRepo" xml:space="preserve">打开仓库</x:String>
+  <x:String x:Key="Text.RemoteSSH.OpenAnother" xml:space="preserve">在新标签中打开此服务器上的其他仓库</x:String>
+  <x:String x:Key="Text.RemoteSSH.Browse" xml:space="preserve">浏览</x:String>
+  <x:String x:Key="Text.RemoteSSH.Home" xml:space="preserve">主目录</x:String>
+  <x:String x:Key="Text.RemoteSSH.Up" xml:space="preserve">上级目录</x:String>
+  <x:String x:Key="Text.RemoteSSH.FolderHint" xml:space="preserve">双击进入目录。选中目录或输入绝对路径后，点击“打开仓库”。</x:String>
+  <x:String x:Key="Text.RemoteSSH.CurrentRepo" xml:space="preserve">当前目录是 Git 仓库</x:String>
+  <x:String x:Key="Text.RemoteSSH.InvalidPath" xml:space="preserve">请输入服务器上的绝对路径。</x:String>
+  <x:String x:Key="Text.RemoteSSH.Log" xml:space="preserve">复制诊断日志</x:String>
+  <x:String x:Key="Text.RemoteSSH.Copied" xml:space="preserve">已复制诊断日志</x:String>
   <x:String x:Key="Text.RemoteSSH.Connect" xml:space="preserve">连接</x:String>
   <x:String x:Key="Text.RemoteSSH.DefaultPort" xml:space="preserve">SSH 配置</x:String>
   <x:String x:Key="Text.RemoteSSH.Detect" xml:space="preserve">检测环境</x:String>
@@ -827,7 +839,7 @@
   <x:String x:Key="Text.RemoteSSH.Hint" xml:space="preserve">输入 SSH 别名或 user@host。首次连接前，请在终端核验主机密钥。</x:String>
   <x:String x:Key="Text.RemoteSSH.Host" xml:space="preserve">SSH 主机</x:String>
   <x:String x:Key="Text.RemoteSSH.Install" xml:space="preserve">允许安装或更新所选服务端到 ~/.sourcegit-server</x:String>
-  <x:String x:Key="Text.RemoteSSH.Invalid" xml:space="preserve">请输入 SSH 主机和仓库绝对路径。</x:String>
+  <x:String x:Key="Text.RemoteSSH.Invalid" xml:space="preserve">请输入 SSH 主机。</x:String>
   <x:String x:Key="Text.RemoteSSH.InvalidPort" xml:space="preserve">端口请输入 1 到 65535 之间的整数，或留空。</x:String>
   <x:String x:Key="Text.RemoteSSH.KeychainReadFailed" xml:space="preserve">无法读取已保存的密码。请解锁系统钥匙串或重新输入密码。</x:String>
   <x:String x:Key="Text.RemoteSSH.More" xml:space="preserve">加载更多</x:String>
@@ -835,7 +847,7 @@
   <x:String x:Key="Text.RemoteSSH.Network" xml:space="preserve">允许使用服务器上的凭据执行 fetch、pull 和 push</x:String>
   <x:String x:Key="Text.RemoteSSH.New" xml:space="preserve">新建</x:String>
   <x:String x:Key="Text.RemoteSSH.NoKeychain" xml:space="preserve">系统钥匙串不可用。Linux 需安装 secret-tool 并启用 Secret Service。</x:String>
-  <x:String x:Key="Text.RemoteSSH.Open" xml:space="preserve">通过 SSH 打开远程仓库</x:String>
+  <x:String x:Key="Text.RemoteSSH.Open" xml:space="preserve">连接 SSH 服务器</x:String>
   <x:String x:Key="Text.RemoteSSH.Password" xml:space="preserve">SSH 密码</x:String>
   <x:String x:Key="Text.RemoteSSH.PasswordHint" xml:space="preserve">留空使用 SSH 密钥或代理</x:String>
   <x:String x:Key="Text.RemoteSSH.Pending" xml:space="preserve">操作 {0} 结果尚未确认。请重新连接同一仓库，核对结果后再操作。</x:String>

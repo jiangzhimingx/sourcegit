@@ -1,4 +1,5 @@
 """Black-box integration tests. Pass the published server path or a dotnet command."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -34,7 +35,28 @@ class Session:
             header = self.process.stdout.readline()
             assert header.startswith(b"Content-Length: "), header
             assert self.process.stdout.readline() == b"\r\n"
-            response = json.loads(self.process.stdout.read(int(header.split(b":")[1])))
+            size = int(header.split(b":")[1])
+            assert 0 < size <= 4194304
+            response = json.loads(self.process.stdout.read(size))
+            if "chunk" in response:
+                payload = bytearray()
+                total = response["chunk"]["size"]
+                assert 4194304 < total <= 64 * 1024 * 1024
+                while True:
+                    chunk = response["chunk"]
+                    assert response["id"] == str(self.seq) and chunk["size"] == total
+                    assert chunk["offset"] == len(payload)
+                    data = base64.b64decode(chunk["data"], validate=True)
+                    assert len(data) == min(1024 * 1024, total - len(payload))
+                    payload.extend(data)
+                    if len(payload) == total:
+                        break
+                    header = self.process.stdout.readline()
+                    assert self.process.stdout.readline() == b"\r\n"
+                    size = int(header.split(b":")[1])
+                    assert 0 < size <= 4194304
+                    response = json.loads(self.process.stdout.read(size))
+                response = json.loads(payload)
             assert response["jsonrpc"] == "2.0"
             if "method" in response:
                 self.events.append(response)
@@ -76,7 +98,7 @@ class RemoteTests(unittest.TestCase):
         self.a = self.git("rev-parse", "HEAD")
         self.s = Session(SERVER, self.env)
         self.addCleanup(self.s.close)
-        self.assertEqual(self.s.call("session.hello", version=2)["version"], 2)
+        self.assertEqual(self.s.call("session.hello", version=3)["version"], 3)
 
     def open(self, write=False):
         info = self.s.call("repo.open", path=str(self.root), write=write)
@@ -121,6 +143,60 @@ class RemoteTests(unittest.TestCase):
             self.call("diff.open", path=name, error=True)
         self.call("history.compare", left="--stat", right=self.a, error=True)
         self.assertEqual(self.git("rev-parse", "HEAD"), self.a)
+
+    def test_browse_and_open_multiple_repositories(self):
+        other = self.root / "other 中文"
+        self.git("init", "-q", str(other))
+        (self.root / "empty").mkdir()
+        listing = self.s.call("server.list", path=str(self.root))
+        self.assertTrue(listing["isRepository"])
+        self.assertEqual(listing["parent"], str(self.root.parent))
+        self.assertEqual({x["name"]: x["isRepository"] for x in listing["folders"]},
+                         {"other 中文": True, "empty": False})
+        self.s.call("server.list", path="../", error=True)
+        self.s.call("server.list", path=str(self.file), error=True)
+        self.s.call("repo.open", path=str(self.root / "empty"), error=True)
+        self.open(True)
+        second = self.s.call("repo.open", path=str(other))
+        self.assertNotEqual(second["repoId"], self.repo)
+        self.assertNotIn("write", second["capabilities"])
+        self.assertEqual(self.call("repo.refresh")["head"], self.a)
+        self.s.call("working.plan", repoId=second["repoId"], action="stage", path="one", error=True)
+        self.call("repo.close")
+        self.call("repo.refresh", error=True)
+        self.assertEqual(self.s.call("repo.refresh", repoId=second["repoId"])["head"], "(initial)")
+        self.assertEqual(self.s.call("server.list", path=str(other))["root"], str(other))
+
+    def test_browse_large_folder(self):
+        for i in range(220):
+            (self.root / f"folder-{i:03d}").mkdir()
+        first = self.s.call("server.list", path=str(self.root))
+        second = self.s.call("server.list", path=str(self.root), offset=200)
+        self.assertTrue(first["more"])
+        self.assertFalse(second["more"])
+        self.assertEqual([f["name"] for f in first["folders"] + second["folders"]],
+                         [f"folder-{i:03d}" for i in range(220)])
+
+    def test_large_repository_snapshot(self):
+        # A packed fixture creates thousands of real refs without thousands of files.
+        tags = {f"refs/tags/release-{i:05d}-" + "feature-" * 20 for i in range(18000)}
+        (self.root / ".git/packed-refs").write_text("".join(f"{self.a} {name}\n" for name in sorted(tags)))
+        info = self.open()
+        expected = tags | {"refs/heads/main"}
+        for snapshot in (info, self.call("repo.refresh")):
+            self.assertEqual(len(snapshot["references"]), len(expected))
+            self.assertEqual({ref["name"] for ref in snapshot["references"]}, expected)
+        self.assertEqual(self.call("history.page")["commits"][0]["oid"], self.a)
+
+    def test_large_revision_text(self):
+        content = "路径/large-file\n" * 260000
+        self.file.write_text(content)
+        self.git("commit", "-qam", "large file")
+        head = self.open()["head"]
+        blob = self.call("history.blob", right=head, path="one")
+        self.assertEqual(len(blob["text"]), len(content))
+        self.assertEqual(blob["text"], content)
+        self.assertEqual(self.call("repo.refresh")["head"], head)
 
     def test_dashboard(self):
         self.git("tag", "-am", "release", "v1")
@@ -248,7 +324,7 @@ class RemoteTests(unittest.TestCase):
         self.s.process.wait(timeout=15)
         self.s = Session(SERVER, self.env)
         self.addCleanup(self.s.close)
-        self.s.call("session.hello", version=2)
+        self.s.call("session.hello", version=3)
         self.open(True)
         self.assertEqual(self.call("operation.status", operationId=plan["operationId"])["state"], "succeeded")
         self.apply(plan, error=True)

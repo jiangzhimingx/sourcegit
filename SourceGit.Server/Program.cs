@@ -1,14 +1,14 @@
 using SourceGit.Contracts;
-using SourceGit.Core;
+using SourceGit.Server;
 using SourceGit.Protocol;
 
 if (args.Length != 0 && args is not ["--stdio"])
     return 2;
 
 var wire = new Wire(Console.OpenStandardInput(), Console.OpenStandardOutput());
-await using var repository = new RepositorySession();
+await using var server = new ServerSession();
 using var stop = new CancellationTokenSource();
-repository.Changed += Notify;
+server.Changed += Notify;
 var ready = false;
 try
 {
@@ -17,9 +17,9 @@ try
         if (string.IsNullOrEmpty(request.Id) || request.Params == null || request.Method == null ||
             request.Result != null || request.Error != null)
             return 2;
+        Reply result = null;
         try
         {
-            Reply result;
             if (!ready)
             {
                 if (request.Method != "session.hello" || request.Params.Version != Wire.Version)
@@ -29,12 +29,14 @@ try
             }
             else
             {
-                result = await repository.CallAsync(request.Method, request.Params, stop.Token);
+                result = await server.CallAsync(request.Method, request.Params, stop.Token);
             }
             await wire.SendAsync(new() { Id = request.Id, Result = result }, stop.Token);
         }
         catch (Exception ex)
         {
+            if (request.Method == "repo.open" && result?.RepoId != null)
+                await server.CloseAsync(result.RepoId);
             var fault = ex switch
             {
                 RepositoryException e => new Fault(e.Code, e.Message),
@@ -52,12 +54,12 @@ catch (Exception e) when (e is IOException or InvalidDataException or System.Tex
 }
 finally
 {
-    repository.Changed -= Notify;
+    server.Changed -= Notify;
 }
 
-async void Notify()
+async void Notify(string repoId)
 {
-    try { await wire.SendAsync(new() { Method = "repo.changed" }, stop.Token); }
+    try { await wire.SendAsync(new() { Method = "repo.changed", Params = new() { RepoId = repoId } }, stop.Token); }
     catch (Exception e) when (e is IOException or OperationCanceledException or ObjectDisposedException)
     {
         if (!stop.IsCancellationRequested)

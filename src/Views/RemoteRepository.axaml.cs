@@ -1,7 +1,9 @@
 using System;
+using System.Threading.Tasks;
 
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -17,6 +19,40 @@ namespace SourceGit.Views
         public RemoteRepository()
         {
             InitializeComponent();
+        }
+
+        private void OnUseServer(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button { DataContext: ViewModels.RemoteServer server })
+                (DataContext as ViewModels.RemoteRepository)?.UseServer(server);
+        }
+
+        private void OnPathKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter && DataContext is ViewModels.RemoteRepository vm)
+            {
+                e.Handled = true;
+                vm.Browse();
+            }
+        }
+
+        private void OnFolderKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter && DataContext is ViewModels.RemoteRepository { SelectedFolder: not null } vm)
+            {
+                e.Handled = true;
+                vm.EnterFolder();
+            }
+        }
+
+        private void OnEnterFolder(object sender, TappedEventArgs e)
+        {
+            if (DataContext is ViewModels.RemoteRepository vm && sender is Grid { DataContext: Contracts.RemoteFolder folder })
+            {
+                e.Handled = true;
+                vm.SelectedFolder = folder;
+                vm.EnterFolder();
+            }
         }
 
         private void OnDownloadServer(object sender, RoutedEventArgs e)
@@ -46,6 +82,35 @@ namespace SourceGit.Views
 
         private void OnAbort(object sender, RoutedEventArgs e)
             => (DataContext as ViewModels.RemoteRepository)?.RequestAction("abort");
+    }
+
+    public class RemoteLogButton : Button
+    {
+        protected override Type StyleKeyOverride => typeof(Button);
+
+        protected override async void OnClick()
+        {
+            var vm = DataContext as ViewModels.RemoteRepository ?? (DataContext as ViewModels.Repository)?.Remote;
+            if (vm == null || TopLevel.GetTopLevel(this) is not Window { Clipboard: { } clipboard } window)
+                return;
+
+            try
+            {
+                await clipboard.SetTextAsync(vm.DiagnosticsText);
+            }
+            catch (Exception e)
+            {
+                await new Alert().ShowAsync(window, e.Message, true);
+                return;
+            }
+
+            if (TopLevel.GetTopLevel(this) != window)
+                return;
+            var confirmation = new Flyout { Content = new TextBlock { Text = App.Text("RemoteSSH.Copied") } };
+            confirmation.ShowAt(this);
+            await Task.Delay(1200);
+            confirmation.Hide();
+        }
     }
 
     public class RemoteDiff : TextEditor

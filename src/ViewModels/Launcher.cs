@@ -163,14 +163,21 @@ namespace SourceGit.ViewModels
             ActivePage = page;
         }
 
-        public void OpenSSH()
+        public AvaloniaList<RemoteServer> RemoteServers { get; } = [];
+
+        public void OpenSSH() => OpenSSHOn(null, null);
+
+        internal void OpenSSHOn(RemoteServer server, string folder)
         {
             if (_activePage is not { Data: Welcome, Popup: null })
                 AddNewTab();
 
             var node = new RepositoryNode { Id = Guid.NewGuid().ToString(), Name = "Remote SSH", IsRepository = true };
             _activePage.Node = node;
-            _activePage.Data = new RemoteRepository(node);
+            var remote = new RemoteRepository(node, this);
+            _activePage.Data = remote;
+            if (server != null)
+                remote.UseServer(server, folder);
             PostActivePageChanged();
         }
 

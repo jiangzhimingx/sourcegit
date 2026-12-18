@@ -70,6 +70,15 @@ ForceCommand export HOME={base}; exec /bin/sh -c "$SSH_ORIGINAL_COMMAND"
         (repo / "file").write_text(text + "\n")
         git("add", ".")
         git("commit", "-qm", text)
+    large = base / "large"
+    large.mkdir()
+    git("init", "-q", str(large))
+    (large / "large.txt").write_text("路径/large-file\n" * 260000)
+    git("-C", str(large), "add", ".")
+    git("-C", str(large), "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "large")
+    oid = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=large).decode().strip()
+    (large / ".git/packed-refs").write_text("".join(
+        f"{oid} refs/tags/test-{i:05d}-" + "tagsegment-" * 16 + "\n" for i in range(18000)))
     process = subprocess.Popen(["/usr/sbin/sshd", "-D", "-e", "-f", base / "sshd_config"])
     try:
         time.sleep(0.3)

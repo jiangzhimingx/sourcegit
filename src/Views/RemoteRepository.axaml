@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:SourceGit.ViewModels"
+             xmlns:rpc="using:SourceGit.Contracts"
              xmlns:c="using:SourceGit.Converters"
              xmlns:m="using:SourceGit.Models"
              xmlns:v="using:SourceGit.Views"
@@ -9,7 +10,7 @@
   <Grid RowDefinitions="*,Auto" Background="{DynamicResource Brush.ToolBar}">
     <ProgressBar Grid.Row="0" VerticalAlignment="Top" ZIndex="1" Height="3"
                  IsIndeterminate="True" IsHitTestVisible="False" IsVisible="{Binding Busy}"/>
-    <ScrollViewer Grid.Row="0" Margin="4,0,4,4" Background="{DynamicResource Brush.Window}" IsVisible="{Binding !Connected}">
+    <ScrollViewer Grid.Row="0" Margin="4,0,4,4" Background="{DynamicResource Brush.Window}" IsVisible="{Binding !HasServer}">
       <ScrollViewer.Styles>
         <Style Selector="Button.flat">
           <Setter Property="MinHeight" Value="28"/>
@@ -29,6 +30,23 @@
         <StackPanel Orientation="Horizontal" Spacing="12">
           <Path Width="20" Height="20" Data="{StaticResource Icons.Terminal}" Fill="{DynamicResource Brush.Accent}"/>
           <TextBlock Text="{DynamicResource Text.RemoteSSH.Open}" FontSize="19" Classes="bold"/>
+        </StackPanel>
+        <StackPanel Spacing="6" IsVisible="{Binding Servers.Count, Converter={x:Static c:IntConverters.IsGreaterThanZero}}">
+          <TextBlock Classes="bold" Text="{DynamicResource Text.RemoteSSH.Servers}"/>
+          <ItemsControl ItemsSource="{Binding Servers}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:RemoteServer">
+                <Button Classes="flat" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,2"
+                        Click="OnUseServer" ToolTip.Tip="{DynamicResource Text.RemoteSSH.OpenAnother}">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                    <Ellipse Width="8" Height="8" Fill="{DynamicResource Brush.Accent}"/>
+                    <TextBlock Grid.Column="1" Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Column="2" Text="{DynamicResource Text.RemoteSSH.Browse}"/>
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
         </StackPanel>
         <TextBlock Classes="muted" Text="{DynamicResource Text.RemoteSSH.Hint}"/>
         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6" IsVisible="{Binding SavedConnections.Count, Converter={x:Static c:IntConverters.IsGreaterThanZero}}">
@@ -58,8 +76,6 @@
           <Button Grid.Column="1" Classes="flat" Content="{DynamicResource Text.RemoteSSH.ForgetPassword}"
                   IsVisible="{Binding HasSavedPassword}" Command="{Binding ForgetPassword}"/>
         </Grid>
-        <TextBlock Classes="bold" Text="{DynamicResource Text.RemoteSSH.Root}"/>
-        <TextBox Height="30" Text="{Binding Root}" Watermark="/home/user/project"/>
         <StackPanel Orientation="Horizontal" Spacing="18">
           <CheckBox Content="{DynamicResource Text.RemoteSSH.Remember}" IsChecked="{Binding RememberConnection}"/>
           <CheckBox Content="{DynamicResource Text.RemoteSSH.RememberPassword}" IsChecked="{Binding RememberPassword}"
@@ -86,14 +102,69 @@
             </StackPanel>
           </StackPanel>
         </Border>
-        <CheckBox Content="{DynamicResource Text.RemoteSSH.Write}" IsChecked="{Binding AllowWrites}"/>
-        <CheckBox Content="{DynamicResource Text.RemoteSSH.Network}" IsChecked="{Binding AllowNetwork}" IsEnabled="{Binding AllowWrites}"/>
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,4,0,0">
-          <TextBlock Classes="muted" Text="{DynamicResource Text.RemoteSSH.Trust}" VerticalAlignment="Center"/>
+          <TextBlock Classes="muted" Text="{DynamicResource Text.RemoteSSH.ConnectHint}" VerticalAlignment="Center"/>
           <Button Grid.Column="1" Classes="flat primary" MinWidth="110" Command="{Binding Connect}" Content="{DynamicResource Text.RemoteSSH.Connect}"/>
         </Grid>
       </StackPanel>
     </ScrollViewer>
+
+    <Border Grid.Row="0" Margin="4,0,4,4" Background="{DynamicResource Brush.Window}" IsVisible="{Binding Browsing}">
+      <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto" Margin="24,18" MaxWidth="700" MaxHeight="680"
+            RowSpacing="10" IsEnabled="{Binding !Busy}">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
+          <TextBlock Classes="bold" FontSize="19" Text="{DynamicResource Text.RemoteSSH.OpenRepo}"/>
+          <TextBlock Grid.Column="1" Foreground="{DynamicResource Brush.FG2}" VerticalAlignment="Center"
+                     Text="{Binding Location}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Location}"/>
+        </Grid>
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="6">
+          <Button Classes="flat" Padding="10,4" Content="{DynamicResource Text.RemoteSSH.Home}" Command="{Binding Home}"/>
+          <Button Grid.Column="1" Classes="icon_button" Width="30" ToolTip.Tip="{DynamicResource Text.RemoteSSH.Up}"
+                  IsEnabled="{Binding Parent, Converter={x:Static ObjectConverters.IsNotNull}}" Command="{Binding Up}">
+            <Path Width="14" Height="14" Data="{StaticResource Icons.Up}"/>
+          </Button>
+          <TextBox Grid.Column="2" Height="30" Text="{Binding Root, Mode=TwoWay}" Watermark="{DynamicResource Text.RemoteSSH.Root}"
+                   KeyDown="OnPathKeyDown"/>
+          <Button Grid.Column="3" Classes="flat" Padding="10,4" Content="{DynamicResource Text.RemoteSSH.Browse}" Command="{Binding Browse}"/>
+        </Grid>
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBlock Foreground="{DynamicResource Brush.FG2}" Text="{DynamicResource Text.RemoteSSH.FolderHint}" TextWrapping="Wrap"/>
+          <TextBlock Grid.Column="1" Foreground="{DynamicResource Brush.Accent}" Text="{DynamicResource Text.RemoteSSH.CurrentRepo}" IsVisible="{Binding IsRepository}"/>
+        </Grid>
+        <Border Grid.Row="3" BorderBrush="{DynamicResource Brush.Border0}" BorderThickness="1" CornerRadius="6" ClipToBounds="True">
+          <ListBox x:Name="RemoteFolders" ItemsSource="{Binding Folders}" SelectedItem="{Binding SelectedFolder, Mode=TwoWay}"
+                   KeyDown="OnFolderKeyDown" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.Styles>
+              <Style Selector="ListBoxItem">
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="Padding" Value="12,5"/>
+                <Setter Property="MinHeight" Value="30"/>
+              </Style>
+            </ListBox.Styles>
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="rpc:RemoteFolder">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Background="Transparent" DoubleTapped="OnEnterFolder">
+                  <Path Width="16" Height="16" Data="{StaticResource Icons.Folder}" Fill="{DynamicResource Brush.Accent}"/>
+                  <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}"/>
+                  <TextBlock Grid.Column="2" Classes="bold" Text="Git" IsVisible="{Binding IsRepository}"/>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Border>
+        <Button Grid.Row="4" Classes="flat" HorizontalAlignment="Center" Padding="12,3" IsVisible="{Binding MoreFolders}"
+                Content="{DynamicResource Text.RemoteSSH.More}" Command="{Binding LoadMoreFolders}"/>
+        <StackPanel Grid.Row="5" Spacing="4">
+          <CheckBox Content="{DynamicResource Text.RemoteSSH.Write}" IsChecked="{Binding AllowWrites}"/>
+          <CheckBox Content="{DynamicResource Text.RemoteSSH.Network}" IsChecked="{Binding AllowNetwork}" IsEnabled="{Binding AllowWrites}"/>
+        </StackPanel>
+        <Grid Grid.Row="6" ColumnDefinitions="*,Auto" ColumnSpacing="16">
+          <TextBlock Foreground="{DynamicResource Brush.FG2}" Text="{DynamicResource Text.RemoteSSH.Trust}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+          <Button Grid.Column="1" Classes="flat primary" MinWidth="120" Padding="12,6" Command="{Binding OpenRepository}"
+                  Content="{DynamicResource Text.RemoteSSH.OpenRepo}"/>
+        </Grid>
+      </Grid>
+    </Border>
 
     <Grid Grid.Row="0" RowDefinitions="Auto,Auto,*" IsVisible="{Binding Connected}">
       <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" Margin="4"
@@ -120,8 +191,11 @@
         </ContentControl.ContentTemplate>
       </ContentControl>
     </Grid>
-    <ScrollViewer Grid.Row="1" MaxHeight="112" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-      <SelectableTextBlock Margin="12,6,12,10" Text="{Binding Error}" TextWrapping="Wrap"/>
-    </ScrollViewer>
+    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+      <ScrollViewer MaxHeight="112">
+        <SelectableTextBlock Margin="12,6,12,10" Text="{Binding Error}" TextWrapping="Wrap"/>
+      </ScrollViewer>
+      <v:RemoteLogButton Grid.Column="1" Classes="flat" Padding="10,4" Margin="6,4" Content="{DynamicResource Text.RemoteSSH.Log}"/>
+    </Grid>
   </Grid>
 </UserControl>

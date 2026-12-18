@@ -187,7 +187,10 @@ public sealed partial class RepositorySession
                 var args = ActionArguments(action, target, info);
                 description = $"[{info.Branch}] git {string.Join(' ', args)}";
                 if (action is "stash-apply" or "stash-pop")
-                    description += "\n" + info.Stashes.First(x => x.Split(' ')[0] == target);
+                {
+                    var stash = info.StashEntries.First(x => x.Name == target);
+                    description += $"\n{stash.Name} {stash.Oid} {stash.Message}";
+                }
                 if (action is "fetch" or "pull" or "push")
                 {
                     string[] remoteArgs = action == "push" ? ["remote", "get-url", "--push", "--all", target] :
@@ -218,22 +221,22 @@ public sealed partial class RepositorySession
     {
         switch (action)
         {
-            case "switch" when info.Branches.Contains($"refs/heads/{target}"):
+            case "switch" when info.References.Any(x => x.Name == $"refs/heads/{target}"):
                 return ["switch", "--no-guess", target];
             case "branch" or "tag" when !string.IsNullOrWhiteSpace(target):
                 return [action, "--", target];
-            case "merge" or "rebase" when info.Branches.Contains(target) || info.Tags.Contains(target):
+            case "merge" or "rebase" when info.References.Any(x => x.Name == target):
                 return action == "merge" ? ["merge", "--no-edit", target] : ["rebase", target];
             case "cherry-pick" or "revert":
                 return [action, "--no-edit", Oid(target)];
             case "stash":
                 return ["stash", "push"];
-            case "stash-pop" or "stash-apply" when info.Stashes.Any(x => x.Split(' ')[0] == target):
+            case "stash-pop" or "stash-apply" when info.StashEntries.Any(x => x.Name == target):
                 return ["stash", action[6..], target];
             case "fetch" or "pull" or "push" when _network && info.Remotes.Contains(target) && !target.Contains('/'):
                 if (action == "fetch")
                     return ["fetch", "--no-recurse-submodules", target];
-                if (!info.Branches.Contains($"refs/heads/{info.Branch}"))
+                if (!info.References.Any(x => x.Name == $"refs/heads/{info.Branch}"))
                     throw Invalid();
                 return action == "pull" ? ["pull", "--ff-only", "--no-recurse-submodules", target, $"refs/heads/{info.Branch}"] :
                     ["push", "--no-recurse-submodules", target, $"HEAD:refs/heads/{info.Branch}"];

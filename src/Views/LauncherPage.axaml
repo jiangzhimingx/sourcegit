@@ -21,9 +21,10 @@
           </DataTemplate>
           <DataTemplate DataType="vm:RemoteRepository">
             <Grid>
-              <Grid ColumnDefinitions="*,Auto" Margin="12,0" IsVisible="{Binding !Connected}">
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10" Margin="12,0" IsVisible="{Binding !Connected}">
                 <TextBlock Classes="bold" Text="Remote SSH" VerticalAlignment="Center"/>
-                <Button Grid.Column="1" Classes="flat" Command="{Binding Disconnect}" IsVisible="{Binding ConnectingOrConnected}"
+                <v:RemoteLogButton Grid.Column="1" Classes="flat" Padding="8,2" Content="{DynamicResource Text.RemoteSSH.Log}"/>
+                <Button Grid.Column="2" Classes="flat" Command="{Binding Disconnect}" IsVisible="{Binding ConnectingOrConnected}"
                         IsEnabled="{Binding !Writing}" Content="{DynamicResource Text.RemoteSSH.Disconnect}"/>
               </Grid>
               <ContentControl Content="{Binding Workspace}" IsVisible="{Binding Connected}">

@@ -104,9 +104,9 @@ namespace SourceGit.ViewModels
             if (refreshStashes)
             {
                 var selected = _stashesPage.SelectedStash?.SHA;
-                _stashesPage.Stashes = info.StashEntries.Select((stash, index) => new Models.Stash
+                _stashesPage.Stashes = info.StashEntries.Select(stash => new Models.Stash
                 {
-                    Name = $"stash@{{{index}}}",
+                    Name = stash.Name,
                     SHA = stash.Oid,
                     Parents = [.. stash.Parents.Split(' ', StringSplitOptions.RemoveEmptyEntries)],
                     Time = stash.Time,

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -24,14 +26,21 @@ namespace SourceGit.ViewModels
         [ObservableProperty] public partial string ServerFile { get; set; }
         [ObservableProperty] public partial SshServerInfo DetectedServer { get; private set; }
 
-        public AvaloniaList<SshConnection> SavedConnections => Preferences.Instance.SSHConnections;
+        private static AvaloniaList<SshConnection> Profiles => Preferences.Instance.SSHConnections;
+
+        // Older preferences can contain one entry per repository on the same host.
+        public List<SshConnection> SavedConnections => Profiles.GroupBy(x => (x.Host, x.Port))
+            .Select(group => group.FirstOrDefault(x => x.CredentialId != null) ?? group.First()).ToList();
+
         public bool CanSavePassword => Native.OS.Keychain != null;
         public bool HasSavedPassword => SelectedConnection?.CredentialId != null;
         public string PasswordHint => App.Text(HasSavedPassword && RememberPassword ? "RemoteSSH.SavedPassword" : "RemoteSSH.PasswordHint");
-        private string HostLabel => string.IsNullOrWhiteSpace(Port) ? Host : $"{Host}:{Port}";
 
         private (SshTarget Target, string Value)? _pendingPassword;
         private bool _updatingSelection;
+
+        private void OnProfilesChanged(object sender, NotifyCollectionChangedEventArgs args)
+            => OnPropertyChanged(nameof(SavedConnections));
 
         partial void OnRememberConnectionChanged(bool value)
         {
@@ -76,7 +85,7 @@ namespace SourceGit.ViewModels
             SelectedConnection = connection;
             Host = connection?.Host;
             Port = connection?.Port;
-            Root = connection?.Root;
+            Root = null;
             Password = Error = ServerFile = null;
             DetectedServer = null;
             RememberConnection = connection != null;
@@ -90,22 +99,24 @@ namespace SourceGit.ViewModels
 
         private void Forget(bool remove)
         {
-            if (SelectedConnection is not { } profile || Busy || Connected)
+            if (SelectedConnection is not { } profile || Busy || ConnectingOrConnected)
                 return;
 
             _ = RunAsync(async () =>
             {
-                if (profile.CredentialId != null)
+                var matching = Profiles.Where(x => x.Host == profile.Host && x.Port == profile.Port).ToArray();
+                foreach (var id in matching.Select(x => x.CredentialId).Where(x => x != null).Distinct())
                 {
                     if (!CanSavePassword)
                         throw new RepositoryException(App.Text("RemoteSSH.NoKeychain"));
-                    await Task.Run(() => Native.OS.Keychain.Erase(CredentialService, profile.CredentialId));
+                    await Task.Run(() => Native.OS.Keychain.Erase(CredentialService, id));
                 }
 
-                SavedConnections.Remove(profile);
-                var replacement = remove ? null : profile with { CredentialId = null };
+                foreach (var item in matching)
+                    Profiles.Remove(item);
+                var replacement = remove ? null : profile with { Root = null, CredentialId = null };
                 if (replacement != null)
-                    SavedConnections.Insert(0, replacement);
+                    Profiles.Insert(0, replacement);
                 FillConnection(replacement);
                 Preferences.Instance.Save();
             });
@@ -117,6 +128,7 @@ namespace SourceGit.ViewModels
             {
                 Port = string.IsNullOrWhiteSpace(Port) ? null : int.Parse(Port),
                 ServerFile = ServerFile,
+                Diagnostics = _diagnostics,
             };
             var secret = Password;
             var saved = RememberPassword ? SelectedConnection : null;
@@ -151,7 +163,7 @@ namespace SourceGit.ViewModels
             try
             {
                 var remote = await RemoteSession.ConnectAsync(options, ct);
-                if (RememberPassword && target != null && (!string.IsNullOrEmpty(Password) || saved?.Root != Root))
+                if (RememberPassword && target != null && !string.IsNullOrEmpty(Password))
                     _pendingPassword = (target, secret);
                 Password = null;
                 return remote;
@@ -174,8 +186,8 @@ namespace SourceGit.ViewModels
             if (!RememberConnection)
                 return;
 
-            var profile = new SshConnection(Host.Trim(), Port?.Trim() ?? "", Root, null);
-            var previous = SavedConnections.FirstOrDefault(x => x.Host == profile.Host && x.Port == profile.Port && x.Root == profile.Root);
+            var profile = new SshConnection(Host.Trim(), Port?.Trim() ?? "", null, null);
+            var previous = SavedConnections.FirstOrDefault(x => x.Host == profile.Host && x.Port == profile.Port);
             // Key-based login or reopening an existing profile must not rewrite or remove a stored password.
             if (previous != null && _pendingPassword == null)
                 return;
@@ -200,8 +212,8 @@ namespace SourceGit.ViewModels
                 }
                 _updatingSelection = true;
                 if (previous != null)
-                    SavedConnections.Remove(previous);
-                SavedConnections.Insert(0, profile);
+                    Profiles.Remove(previous);
+                Profiles.Insert(0, profile);
                 SelectedConnection = profile;
                 Preferences.Instance.Save();
             }

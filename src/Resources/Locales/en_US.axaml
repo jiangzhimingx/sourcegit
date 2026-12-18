@@ -813,6 +813,18 @@
   <x:String x:Key="Text.RenameBranch.Name.Placeholder" xml:space="preserve">Unique name for this branch</x:String>
   <x:String x:Key="Text.RenameBranch.Target" xml:space="preserve">Branch:</x:String>
   <x:String x:Key="Text.RemoteSSH.CompareWith" xml:space="preserve">Compare {0} → {1}</x:String>
+  <x:String x:Key="Text.RemoteSSH.Servers" xml:space="preserve">Connected servers</x:String>
+  <x:String x:Key="Text.RemoteSSH.ConnectHint" xml:space="preserve">Choose a repository after connecting.</x:String>
+  <x:String x:Key="Text.RemoteSSH.OpenRepo" xml:space="preserve">Open repository</x:String>
+  <x:String x:Key="Text.RemoteSSH.OpenAnother" xml:space="preserve">Open another repository on this server in a new tab</x:String>
+  <x:String x:Key="Text.RemoteSSH.Browse" xml:space="preserve">Browse</x:String>
+  <x:String x:Key="Text.RemoteSSH.Home" xml:space="preserve">Home</x:String>
+  <x:String x:Key="Text.RemoteSSH.Up" xml:space="preserve">Parent directory</x:String>
+  <x:String x:Key="Text.RemoteSSH.FolderHint" xml:space="preserve">Double-click to browse. Select a folder or enter a path to open a repository.</x:String>
+  <x:String x:Key="Text.RemoteSSH.CurrentRepo" xml:space="preserve">Current folder is a Git repository</x:String>
+  <x:String x:Key="Text.RemoteSSH.InvalidPath" xml:space="preserve">Enter an absolute path on the server.</x:String>
+  <x:String x:Key="Text.RemoteSSH.Log" xml:space="preserve">Copy diagnostic log</x:String>
+  <x:String x:Key="Text.RemoteSSH.Copied" xml:space="preserve">Diagnostic log copied</x:String>
   <x:String x:Key="Text.RemoteSSH.Connect" xml:space="preserve">Connect</x:String>
   <x:String x:Key="Text.RemoteSSH.DefaultPort" xml:space="preserve">SSH config</x:String>
   <x:String x:Key="Text.RemoteSSH.Detect" xml:space="preserve">Check host</x:String>
@@ -823,7 +835,7 @@
   <x:String x:Key="Text.RemoteSSH.Hint" xml:space="preserve">Use an SSH alias or user@host. Verify the host key in your terminal first.</x:String>
   <x:String x:Key="Text.RemoteSSH.Host" xml:space="preserve">SSH host</x:String>
   <x:String x:Key="Text.RemoteSSH.Install" xml:space="preserve">Allow installing the selected server in ~/.sourcegit-server</x:String>
-  <x:String x:Key="Text.RemoteSSH.Invalid" xml:space="preserve">Enter an SSH host and an absolute repository path.</x:String>
+  <x:String x:Key="Text.RemoteSSH.Invalid" xml:space="preserve">Enter an SSH host.</x:String>
   <x:String x:Key="Text.RemoteSSH.InvalidPort" xml:space="preserve">Enter a port from 1 to 65535 or leave it blank.</x:String>
   <x:String x:Key="Text.RemoteSSH.KeychainReadFailed" xml:space="preserve">Cannot read the saved password. Unlock the system keychain or enter the password again.</x:String>
   <x:String x:Key="Text.RemoteSSH.More" xml:space="preserve">Load more</x:String>
@@ -831,7 +843,7 @@
   <x:String x:Key="Text.RemoteSSH.Network" xml:space="preserve">Allow fetch, pull and push using credentials on the server</x:String>
   <x:String x:Key="Text.RemoteSSH.New" xml:space="preserve">New</x:String>
   <x:String x:Key="Text.RemoteSSH.NoKeychain" xml:space="preserve">No system keychain is available. On Linux, install secret-tool and enable Secret Service.</x:String>
-  <x:String x:Key="Text.RemoteSSH.Open" xml:space="preserve">Open a repository over SSH</x:String>
+  <x:String x:Key="Text.RemoteSSH.Open" xml:space="preserve">Connect to an SSH server</x:String>
   <x:String x:Key="Text.RemoteSSH.Password" xml:space="preserve">SSH password</x:String>
   <x:String x:Key="Text.RemoteSSH.PasswordHint" xml:space="preserve">Leave blank to use SSH keys or your agent</x:String>
   <x:String x:Key="Text.RemoteSSH.Pending" xml:space="preserve">Operation {0} has no confirmed outcome. Reconnect to the same repository and verify before retrying.</x:String>
@@ -853,7 +865,7 @@
   <x:String x:Key="Text.RemoteSSH.ServerRequired" xml:space="preserve">The matching server is missing. Allow installation and select {0} on this computer.</x:String>
   <x:String x:Key="Text.RemoteSSH.TargetChanged" xml:space="preserve">The SSH alias now resolves to a different host, user or port. Verify it before entering a new password.</x:String>
   <x:String x:Key="Text.RemoteSSH.Trust" xml:space="preserve">Only open trusted repositories. Git can run filters and hooks.</x:String>
-  <x:String x:Key="Text.RemoteSSH.Writable" xml:space="preserve">Read and write</x:String>
+  <x:String x:Key="Text.RemoteSSH.Writable" xml:space="preserve">Writable</x:String>
   <x:String x:Key="Text.RemoteSSH.Write" xml:space="preserve">Allow changes to this working tree and repository</x:String>
   <x:String x:Key="Text.Repository.Abort" xml:space="preserve">ABORT</x:String>
   <x:String x:Key="Text.Repository.AutoFetching" xml:space="preserve">Auto fetching changes from remotes...</x:String>

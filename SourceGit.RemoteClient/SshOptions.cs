@@ -6,6 +6,7 @@ namespace SourceGit.RemoteClient;
 
 public sealed record SshOptions(string Host, bool Install = false, string ServerDirectory = null)
 {
+    public SshDiagnostics Diagnostics { get; init; } = new();
     public int? Port { get; init; }
     public string ServerFile { get; init; }
     public SshPassword Password { get; init; }
@@ -64,7 +65,14 @@ public sealed record SshOptions(string Host, bool Install = false, string Server
         return text.ToString().Trim();
     }
 
-    private async Task<string> RunAsync(string script, Stream upload, CancellationToken ct)
+    private Task<string> RunAsync(string script, Stream upload, CancellationToken ct)
+    {
+        var step = script == null ? "ssh.config" : upload != null ? "server.upload" :
+            script.Contains("uname -sm", StringComparison.Ordinal) ? "ssh.probe" : "server.verify";
+        return Diagnostics.TraceAsync(step, () => RunProcessAsync(script, upload, ct));
+    }
+
+    private async Task<string> RunProcessAsync(string script, Stream upload, CancellationToken ct)
     {
         using var process = Start(script);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -113,9 +121,14 @@ public sealed record SshOptions(string Host, bool Install = false, string Server
         var platform = SshServerInfo.Parse(await RunAsync(probe, null, ct).ConfigureAwait(false));
         var server = platform with { Digest = ExpectedDigest(platform.Runtime) };
         if (server.Digest == null)
+        {
+            Diagnostics.Detected(server);
             return server;
+        }
         var found = await RunAsync(server.Setup + $"if test -x \"$f\" && {server.Verify}; then echo ready; fi", null, ct).ConfigureAwait(false);
-        return server with { Installed = found == "ready" };
+        server = server with { Installed = found == "ready" };
+        Diagnostics.Detected(server);
+        return server;
     }
 
     private string ExpectedDigest(string runtime)

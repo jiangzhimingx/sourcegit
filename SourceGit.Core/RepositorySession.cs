@@ -134,7 +134,6 @@ public sealed partial class RepositorySession : IRepositorySession
             ulong.TryParse(fields[4], out var time);
             refs.Add(new(fields[0], fields[2].Length > 0 ? fields[2] : fields[1], fields[3], time));
         }
-        var names = refs.Select(x => x.Name);
         var entries = Lines(stashes).Select(line => line.Split('\0')).ToList();
         return new()
         {
@@ -145,11 +144,8 @@ public sealed partial class RepositorySession : IRepositorySession
             State = InProgress(),
             Changes = GitChanges.Status(status),
             References = refs,
-            Branches = names.Where(x => !x.StartsWith("refs/tags/", StringComparison.Ordinal)).ToArray(),
-            Tags = names.Where(x => x.StartsWith("refs/tags/", StringComparison.Ordinal)).ToArray(),
             Remotes = Lines(await Run(["remote"], ct)),
-            Stashes = entries.Select(x => $"{x[0]} {x[1]} {x[2]}").ToArray(),
-            StashEntries = entries.ConvertAll(x => new StashEntry(x[1], x[3], ulong.Parse(x[4]), x[2])),
+            StashEntries = entries.ConvertAll(x => new StashEntry(x[0], x[1], x[3], ulong.Parse(x[4]), x[2])),
             Fingerprint = Hash(status + stashes)
         };
     }

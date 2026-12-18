@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Media.Fonts;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -23,19 +24,17 @@ AppBuilder.Configure<App>()
     .SetupWithoutStarting();
 
 Preferences.Instance.SetCanModify();
-var vm = new RemoteRepository(new RepositoryNode { Name = "Remote SSH", IsRepository = true })
-{
-    Host = args[0],
-    Root = args[1],
-    AllowWrites = true,
-    Install = true,
-    RememberConnection = true,
-};
+var sshLauncher = new Launcher(null);
+sshLauncher.OpenSSH();
+var vm = (RemoteRepository)sshLauncher.ActivePage.Data;
+vm.Host = args[0];
+vm.Install = true;
+vm.RememberConnection = true;
 var window = new Window
 {
     Width = 1100,
     Height = 700,
-    Content = new Views.LauncherPage { DataContext = new LauncherPage { Data = vm } },
+    Content = new Views.LauncherPage { DataContext = sshLauncher.ActivePage },
 };
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
 int code = 1;
@@ -47,6 +46,14 @@ void Capture(string name)
     AvaloniaHeadlessPlatform.ForceRenderTimerTick();
     using var frame = window.CaptureRenderedFrame();
     frame.Save(Path.Combine(args[2], name + ".png"));
+}
+
+async Task ConnectHostAsync()
+{
+    vm.Connect();
+    await UntilAsync(() => !vm.Busy && vm.HasServer);
+    if (vm.Connected || vm.Workspace != null || !vm.Browsing)
+        throw new Exception("SSH login must not implicitly open a repository.");
 }
 
 async Task UntilAsync(Func<bool> condition)
@@ -82,8 +89,12 @@ Dispatcher.UIThread.Post(async () =>
                 throw new Exception("Detection persisted credentials or picked the wrong server.");
             vm.ServerFile = args[4];
             vm.Install = true;
-            vm.Connect();
+            await ConnectHostAsync();
+            vm.Root = args[1];
+            vm.OpenRepository();
             await UntilAsync(() => !vm.Busy && vm.Connected);
+            if (vm.DiagnosticsText.Contains(password) || vm.DiagnosticsText.Contains(args[1]) || vm.DiagnosticsText.Contains(args[0]))
+                throw new Exception("Sensitive information in diagnostics.");
             if (vm.SavedConnections.Single().CredentialId == null || !string.IsNullOrEmpty(vm.Password))
                 throw new Exception("Keychain reference or password clearing failed.");
             if (File.ReadAllText(Path.Combine(SourceGit.Native.OS.BasicDirectories.ConfigDir, "preference.json")).Contains(password))
@@ -97,7 +108,7 @@ Dispatcher.UIThread.Post(async () =>
         {
             var profile = vm.SavedConnections.Single();
             vm.SelectedConnection = profile;
-            if (!vm.HasSavedPassword || vm.Port != "2222" || vm.Root != args[1] || vm.AllowWrites || vm.AllowNetwork || vm.Install)
+            if (!vm.HasSavedPassword || vm.Port != "2222" || vm.Root != null || vm.AllowWrites || vm.AllowNetwork || vm.Install)
                 throw new Exception("Incorrect saved profile or elevated permissions.");
             vm.Password = "unsent";
             vm.Port = "2223";
@@ -108,7 +119,9 @@ Dispatcher.UIThread.Post(async () =>
             await UntilAsync(() => !vm.Busy && vm.DetectedServer?.Installed == true);
             await Task.Delay(180);
             Capture("saved");
-            vm.Connect();
+            await ConnectHostAsync();
+            vm.Root = args[1];
+            vm.OpenRepository();
             await UntilAsync(() => !vm.Busy && vm.Connected);
             vm.Disconnect();
             vm.ForgetPassword();
@@ -124,7 +137,14 @@ Dispatcher.UIThread.Post(async () =>
         await UntilAsync(() => !vm.Busy && vm.DetectedServer != null);
         await Task.Delay(120);
         Capture("detected");
-        vm.Connect();
+        await ConnectHostAsync();
+        await UntilAsync(() => vm.Folders.Any(f => f.IsRepository && f.Name == Path.GetFileName(args[1])));
+        Capture("folders");
+        vm.SelectedFolder = vm.Folders.Single(f => f.Name == Path.GetFileName(args[1]));
+        vm.EnterFolder();
+        await UntilAsync(() => !vm.Busy && vm.Root == args[1] && vm.Folders.Any(f => f.Name == "nested"));
+        vm.AllowWrites = true;
+        vm.OpenRepository();
         await UntilAsync(() => vm.Connected && !vm.Busy && vm.Workspace?.Histories.Commits.Count > 0);
         var repo = vm.Workspace;
         var history = repo.Histories;
@@ -201,17 +221,64 @@ Dispatcher.UIThread.Post(async () =>
         repo.StashesPage.SelectedStash = repo.StashesPage.Stashes.Single();
         await UntilAsync(() => Visible<Views.StashesPage>() && repo.StashesPage.DiffContext?.Content is TextDiffContext);
         Capture("stash");
+        vm.OpenAnother();
+        var next = (RemoteRepository)sshLauncher.ActivePage.Data;
+        window.Content = new Views.LauncherPage { DataContext = sshLauncher.ActivePage };
+        await UntilAsync(() => !next.Busy && next.Browsing);
+        if (next.Servers.Count != 1 || next.AllowWrites || next.AllowNetwork)
+            throw new Exception("New tab must share login, not repository permissions.");
+        next.Root = Path.Combine(args[1], "does-not-exist");
+        next.OpenRepository();
+        await UntilAsync(() => !next.Busy && !string.IsNullOrEmpty(next.Error));
+        if (!next.Browsing || !next.DiagnosticsText.Contains("repo.open failed") ||
+            next.DiagnosticsText.Contains("does-not-exist") || next.DiagnosticsText.Contains(args[0]))
+            throw new Exception("Missing safe diagnostics for failed open.");
+        await Task.Delay(100);
+        Capture("failed-open");
+        var copy = window.GetVisualDescendants().OfType<Views.RemoteLogButton>().Last(x => x.IsEffectivelyVisible);
+        var buttonPoint = copy.TranslatePoint(new Point(8, 8), window).Value;
+        window.MouseDown(buttonPoint, MouseButton.Left);
+        window.MouseUp(buttonPoint, MouseButton.Left);
+        await Task.Delay(100);
+        var copied = await window.Clipboard.TryGetTextAsync();
+        if (copied == null || !copied.Contains("repo.open failed") || !copied.Contains("server.list ok") ||
+            copied.Contains(args[0]) || copied.Contains(args[1]) || copied.Contains("does-not-exist"))
+            throw new Exception("Failed to copy redacted diagnostics from the error bar.");
+        next.Root = Path.Combine(args[1], "nested");
+        next.OpenRepository();
+        await UntilAsync(() => next.Connected && !next.Busy);
+        if (!next.DiagnosticsText.Contains("repo=#") || !next.DiagnosticsText.Contains("write=False") || !next.DiagnosticsText.Contains("write=True"))
+            throw new Exception("Missing anonymous repository and access information.");
+        if (next.CanWrite || !vm.CanWrite || next.Workspace == vm.Workspace || next.Workspace.Histories.Commits.Count != 0)
+            throw new Exception("Repository state or authorization crossed tabs.");
         vm.Disconnect();
+        next.Refresh();
+        await UntilAsync(() => !next.Busy);
+        if (!next.Connected || !string.IsNullOrEmpty(next.Error) || next.Servers.Count != 1)
+            throw new Exception("Disconnecting one tab killed the shared transport.");
+        window.Content = new Views.LauncherPage { DataContext = sshLauncher.Pages[0] };
+        await Task.Delay(100);
+        Capture("active");
+        vm.UseServer(vm.Servers.Single());
+        await UntilAsync(() => !vm.Busy && vm.Browsing);
+        next.Close();
+        vm.Disconnect();
+        if (vm.Servers.Count != 0)
+            throw new Exception("Last tab did not release SSH transport.");
         if (vm.Connected)
             throw new Exception("Disconnect failed.");
         var saved = vm.SavedConnections.Single();
+        if (saved.Root != null || saved.Label.Contains(args[1]))
+            throw new Exception("A saved host should not include the repository path.");
         vm.NewConnection();
         var picker = window.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "ConnectionPicker");
         picker.SelectedItem = saved;
-        await UntilAsync(() => vm.Host == args[0] && vm.Root == args[1]);
+        await UntilAsync(() => vm.Host == args[0] && vm.Root == null);
         if (vm.AllowWrites || vm.AllowNetwork || vm.HasSavedPassword)
             throw new Exception("Saved profiles must not elevate access.");
-        vm.Connect();
+        await ConnectHostAsync();
+        vm.Root = args[1];
+        vm.OpenRepository();
         await UntilAsync(() => vm.Connected && !vm.Busy);
         if (vm.Workspace.CanEdit || vm.Workspace.CanSync || vm.Workspace == repo)
             throw new Exception("Reconnecting reused an old workspace or its permissions.");
@@ -257,7 +324,7 @@ Dispatcher.UIThread.Post(async () =>
     }
     finally
     {
-        vm.Close();
+        sshLauncher.CloseAll();
         window.Close();
         timeout.Cancel();
     }

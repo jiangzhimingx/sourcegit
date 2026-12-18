@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Avalonia.Collections;
 using Avalonia.Threading;
 
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -41,9 +42,14 @@ namespace SourceGit.ViewModels
 
         public Models.Commit CompareBase { get; set; }
 
-        public RemoteRepository(RepositoryNode node)
+        public string DiagnosticsText => _diagnostics.Snapshot();
+        public AvaloniaList<RemoteServer> Servers => _launcher.RemoteServers;
+
+        public RemoteRepository(RepositoryNode node, Launcher launcher)
         {
+            _launcher = launcher;
             _node = node;
+            Profiles.CollectionChanged += OnProfilesChanged;
             _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
             _timer.Tick += (_, _) => Invalidate();
         }
@@ -57,7 +63,7 @@ namespace SourceGit.ViewModels
             if (ConnectingOrConnected || Busy || _closed)
                 return;
 
-            if (string.IsNullOrWhiteSpace(Host) || (!detectOnly && Root?.StartsWith('/') != true))
+            if (string.IsNullOrWhiteSpace(Host))
             {
                 Error = App.Text("RemoteSSH.Invalid");
                 return;
@@ -69,11 +75,7 @@ namespace SourceGit.ViewModels
                 return;
             }
 
-            if (!detectOnly && _previous != (Host, Port, Root))
-            {
-                _draft = null;
-                _previous = (Host, Port, Root);
-            }
+            _diagnostics = new SshDiagnostics();
             ConnectingOrConnected = true;
             _lifetime = new CancellationTokenSource();
             var lifetime = _lifetime;
@@ -87,45 +89,15 @@ namespace SourceGit.ViewModels
                     await remote.DisposeAsync();
                     return;
                 }
-                _session = remote;
-                remote.Changed += () => Dispatcher.UIThread.Post(() =>
-                {
-                    if (remote == _session)
-                        Invalidate();
-                });
-                remote.Disconnected += message => Dispatcher.UIThread.Post(() =>
-                {
-                    if (remote == _session)
-                    {
-                        Stop();
-                        Error = message + UnknownOperation();
-                    }
-                });
-
-                var repo = await remote.CallAsync("repo.open", new Query
-                {
-                    Path = Root,
-                    Write = AllowWrites,
-                    Network = AllowWrites && AllowNetwork,
-                }, lifetime.Token);
-                lifetime.Token.ThrowIfCancellationRequested();
-                _repoId = repo.RepoId;
-                Location = $"{HostLabel}   ·   {repo.Root}";
-                _node.Name = $"SSH · {Host} / {repo.Root.Split('/').Last()}";
-                if (_unresolved != null)
-                    await CheckResultAsync();
-
-                await SaveConnectionAsync(lifetime.Token);
-                lifetime.Token.ThrowIfCancellationRequested();
-                CanWrite = repo.Capabilities.Contains("write") && _unresolved == null;
-                Workspace = new Repository(this);
-                Workspace.WorkingCopy.CommitMessage = _draft ?? string.Empty;
-                Update(repo);
-                Connected = true;
-                _timer.Start();
-                await LoadHistoryAsync(false);
+                var server = new RemoteServer(Host.Trim(), Port?.Trim() ?? "", remote, _diagnostics);
+                var token = lifetime.Token;
+                Servers.Add(server);
+                AttachServer(server);
+                await SaveConnectionAsync(token);
+                token.ThrowIfCancellationRequested();
+                await ListFoldersAsync(null);
             });
-            if (!Connected && lifetime == _lifetime)
+            if (!HasServer && lifetime == _lifetime)
                 Stop();
             _pendingPassword = null;
         }
@@ -139,6 +111,7 @@ namespace SourceGit.ViewModels
         public void Close()
         {
             _closed = true;
+            Profiles.CollectionChanged -= OnProfilesChanged;
             Password = null;
             Stop();
         }
@@ -146,7 +119,7 @@ namespace SourceGit.ViewModels
         private void Stop()
         {
             _pendingPassword = null;
-            if (Connected)
+            if (HasServer)
                 AllowWrites = AllowNetwork = false;
             _timer.Stop();
             _lifetime?.Cancel();
@@ -155,7 +128,17 @@ namespace SourceGit.ViewModels
             var session = _session;
             _session = null;
             if (session != null)
-                _ = session.DisposeAsync();
+            {
+                session.Changed -= OnRepositoryChanged;
+                session.Disconnected -= OnServerDisconnected;
+                if (session.Release(_repoId))
+                    Servers.Remove(session);
+            }
+            HasServer = false;
+            Folders.Clear();
+            Root = _directory = Parent = null;
+            SelectedFolder = null;
+            IsRepository = MoreFolders = false;
             if (Workspace != null)
                 _draft = Workspace.WorkingCopy.CommitMessage;
             Workspace = null;
@@ -184,6 +167,8 @@ namespace SourceGit.ViewModels
         {
             if (Connected && !Busy)
                 _ = RunAsync(() => RefreshAsync(true));
+            else if (Browsing)
+                Browse();
         }
 
         private async Task RefreshAsync(bool force)
@@ -195,7 +180,7 @@ namespace SourceGit.ViewModels
                 CanWrite = _unresolved == null && AllowWrites;
             }
             var refreshHistory = force || info.Head != _info.Head || info.Branch != _info.Branch ||
-                !info.References.SequenceEqual(_info.References) || !info.Stashes.SequenceEqual(_info.Stashes);
+                !info.References.SequenceEqual(_info.References) || !info.StashEntries.SequenceEqual(_info.StashEntries);
             Update(info);
             if (refreshHistory)
                 await LoadHistoryAsync(false);
@@ -205,7 +190,7 @@ namespace SourceGit.ViewModels
         {
             var refreshRefs = _info == null || info.Branch != _info.Branch || info.Head != _info.Head ||
                 !info.References.SequenceEqual(_info.References) || !info.Remotes.SequenceEqual(_info.Remotes);
-            var refreshStashes = _info == null || !info.Stashes.SequenceEqual(_info.Stashes);
+            var refreshStashes = _info == null || !info.StashEntries.SequenceEqual(_info.StashEntries);
             _info = info;
             Access = App.Text(CanWrite ? "RemoteSSH.Writable" : "RemoteSSH.ReadOnly");
             State = info.State;
@@ -371,7 +356,7 @@ namespace SourceGit.ViewModels
                 if (!await App.AskConfirmAsync(Location + "\n\n" + plan.Text) || session != _session)
                     return;
                 Writing = true;
-                _unresolved = (Host, Port, Root, plan.OperationId);
+                _unresolved = (session.Host, session.Port, Root, plan.OperationId);
                 try
                 {
                     await CallAsync("working.apply", new Query { Ticket = plan.Ticket, OperationId = plan.OperationId });
@@ -401,7 +386,7 @@ namespace SourceGit.ViewModels
         private async Task CheckResultAsync()
         {
             var pending = _unresolved.Value;
-            if (pending.Host != Host || pending.Port != Port || pending.Path != Root)
+            if (pending.Host != _session.Host || pending.Port != _session.Port || pending.Path != Root)
             {
                 Error = App.Text("RemoteSSH.Pending", pending.Id);
                 return;
@@ -421,9 +406,14 @@ namespace SourceGit.ViewModels
         internal async Task<Reply> CallAsync(string method, Query query)
         {
             var session = _session ?? throw new OperationCanceledException();
-            var reply = await session.CallAsync(method, query with { RepoId = _repoId }, _lifetime.Token);
-            if (session != _session)
+            var lifetime = _lifetime;
+            var reply = await session.CallAsync(method, query with { RepoId = _repoId });
+            if (lifetime != _lifetime)
+            {
+                if (method == "repo.open" && reply.RepoId != null)
+                    await session.CloseRepositoryAsync(reply.RepoId);
                 throw new OperationCanceledException();
+            }
             return reply;
         }
 
@@ -438,6 +428,7 @@ namespace SourceGit.ViewModels
             {
                 if (lifetime == _lifetime && !_closed)
                 {
+                    _diagnostics.Failure(e);
                     if (e is RepositoryException { Code: -32001 })
                         Stop();
                     Error = e.Message + UnknownOperation();
@@ -470,7 +461,9 @@ namespace SourceGit.ViewModels
         private readonly RepositoryNode _node;
         private readonly DispatcherTimer _timer;
         private CancellationTokenSource _lifetime;
-        private RemoteSession _session;
+        private readonly Launcher _launcher;
+        private RemoteServer _session;
+        private SshDiagnostics _diagnostics = new();
         private Reply _info;
         private string _repoId;
         private string _draft;

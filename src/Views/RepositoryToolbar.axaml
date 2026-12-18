@@ -3,20 +3,28 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:m="using:SourceGit.Models"
+             xmlns:v="using:SourceGit.Views"
              xmlns:vm="using:SourceGit.ViewModels"
              xmlns:c="using:SourceGit.Converters"
              mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
              x:Class="SourceGit.Views.RepositoryToolbar"
              x:DataType="vm:Repository">
   <Grid ColumnDefinitions="*,Auto,0,*">
-    <Grid Grid.Column="0" ColumnDefinitions="*,Auto,Auto" Margin="10,0,4,0" IsVisible="{Binding !IsLocal}">
+    <Grid Grid.Column="0" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="10,0,4,0" IsVisible="{Binding !IsLocal}">
       <TextBlock Text="{Binding Remote.Access, StringFormat='SSH · {0}'}" TextTrimming="CharacterEllipsis"
                  VerticalAlignment="Center" ToolTip.Tip="{Binding Remote.Location}"/>
       <Button Grid.Column="1" Classes="icon_button" Width="28" Command="{Binding Remote.Refresh}"
               ToolTip.Tip="{DynamicResource Text.RemoteSSH.Refresh}" IsEnabled="{Binding !Remote.Busy}">
         <Path Width="14" Height="14" Data="{StaticResource Icons.AutoFetch}"/>
       </Button>
-      <Button Grid.Column="2" Classes="flat" Command="{Binding Remote.Disconnect}" IsEnabled="{Binding !Remote.Writing}"
+      <Button Grid.Column="2" Classes="icon_button" Width="28" Command="{Binding Remote.OpenAnother}"
+              ToolTip.Tip="{DynamicResource Text.RemoteSSH.OpenAnother}">
+        <Path Width="15" Height="15" Data="{StaticResource Icons.Folder.Add}"/>
+      </Button>
+      <v:RemoteLogButton Grid.Column="3" Classes="icon_button" Width="28" ToolTip.Tip="{DynamicResource Text.RemoteSSH.Log}">
+        <Path Width="15" Height="15" Data="{StaticResource Icons.Logs}"/>
+      </v:RemoteLogButton>
+      <Button Grid.Column="4" Classes="flat" Command="{Binding Remote.Disconnect}" IsEnabled="{Binding !Remote.Writing}"
               Content="{DynamicResource Text.RemoteSSH.Disconnect}" Padding="6,2"/>
     </Grid>
     <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="4,0,0,0" IsVisible="{Binding IsLocal}">

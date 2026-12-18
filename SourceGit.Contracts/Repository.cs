@@ -18,7 +18,8 @@ public sealed record Revision(string Oid, string Parents, string Subject, string
 
 public sealed record Reference(string Name, string Oid, string Upstream, ulong Time);
 public sealed record TreeEntry(string Path, string Type, string Oid);
-public sealed record StashEntry(string Oid, string Parents, ulong Time, string Message);
+public sealed record RemoteFolder(string Name, bool IsRepository);
+public sealed record StashEntry(string Name, string Oid, string Parents, ulong Time, string Message);
 
 public sealed record Query
 {
@@ -54,6 +55,9 @@ public sealed record Reply
     public int Version { get; init; }
     public string RepoId { get; init; }
     public string Root { get; init; }
+    public string Parent { get; init; }
+    public bool IsRepository { get; init; }
+    public List<RemoteFolder> Folders { get; init; }
     public string Branch { get; init; }
     public string Head { get; init; }
     public string State { get; init; }
@@ -66,10 +70,7 @@ public sealed record Reply
     public List<Reference> References { get; init; }
     public List<TreeEntry> Entries { get; init; }
     public List<StashEntry> StashEntries { get; init; }
-    public string[] Branches { get; init; }
     public string[] Remotes { get; init; }
-    public string[] Tags { get; init; }
-    public string[] Stashes { get; init; }
     public string[] Capabilities { get; init; }
     public long Epoch { get; init; }
     public bool More { get; init; }
