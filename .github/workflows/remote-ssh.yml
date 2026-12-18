@@ -31,7 +31,7 @@ jobs:
           DEBIAN_FRONTEND: noninteractive
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates clang zlib1g-dev git libicu66 python3 curl binutils unzip
+          apt-get install -y --no-install-recommends ca-certificates clang zlib1g-dev git git-flow git-lfs libicu66 python3 curl binutils unzip
       - uses: actions/checkout@v6
       - uses: actions/setup-dotnet@v5
         with:

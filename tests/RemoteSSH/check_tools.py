@@ -1,6 +1,8 @@
 import base64
 import io
 import json
+import os
+import shutil
 import zipfile
 
 
@@ -73,11 +75,20 @@ class ToolTests:
         wildcard.mkdir()
         self.git("-C", str(wildcard), "init", "-q")
         self.s.call("repo.open", path=str(wildcard), trustDirectory=True, error=True)
+        # The Ubuntu Actions container can exercise a real ownership warning.
+        # Never change ownership on a shared SSH host.
+        different_owner = os.geteuid() == 0 and self.s.call("server.list")["root"] == self.folder.name
+        if different_owner:
+            os.chown(self.root, 65534, 65534)
+            os.chown(self.root / ".git", 65534, 65534)
+            self.s.call("repo.open", path=str(self.root), error=True)
         before = (self.root / ".git/config").read_bytes()
         info = self.s.call("repo.open", path=str(self.root), trustDirectory=True)
         self.repo = info["repoId"]
         self.assertEqual(self.call("repo.refresh")["head"], self.a)
         self.assertEqual((self.root / ".git/config").read_bytes(), before)
+        if different_owner:
+            self.s.call("repo.open", path=str(self.root), error=True)
         self.assertFalse((self.root.parent / ".gitconfig").exists())
 
     def test_tools_bare(self):
@@ -177,6 +188,21 @@ class ToolTests:
         self.assertFalse((self.root / "unexpected").exists())
         self.assertEqual(self.file.read_text(), "second\n")
         self.assertFalse((self.root / ".git/sourcegit-rebase").exists())
+
+    def test_tools_git_flow_extension(self):
+        if not shutil.which("git-flow") and not os.path.isfile(os.path.join(self.git("--exec-path"), "git-flow")):
+            self.skipTest("git-flow is not installed")
+        self.open(True)
+        flow = dict(production="main", development="develop", feature="feature/", release="release/", hotfix="hotfix/", tag="v")
+        self.apply(self.plan("tool-flow-init", flow=flow))
+        self.assertEqual(self.call("repo.refresh")["tools"]["flow"], flow)
+        self.apply(self.plan("tool-flow-start", flowType="feature", sourceRef="develop", target="check-1"))
+        self.assertEqual(self.git("symbolic-ref", "--short", "HEAD"), "feature/check-1")
+        tip = self.make_revision()
+        self.apply(self.plan("tool-flow-finish", flowType="feature", target="check-1"))
+        self.assertEqual(self.git("symbolic-ref", "--short", "HEAD"), "develop")
+        self.assertIn(tip, self.git("rev-list", "develop"))
+        self.assertNotIn("feature/check-1", self.git("branch", "--list"))
 
     def test_tools_commit_and_flow(self):
         self.git("config", "gitflow.branch.master", "main")

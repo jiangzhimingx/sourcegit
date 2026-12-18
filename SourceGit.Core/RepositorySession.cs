@@ -76,7 +76,25 @@ public sealed partial class RepositorySession : IRepositorySession
             throw Invalid();
         // Never modify global trust or extend it to other tabs on this connection.
         var candidate = new Git(q.Path) { TrustedDirectory = q.TrustDirectory ? requested : null };
-        _bare = (await candidate.RunAsync(["rev-parse", "--is-bare-repository"], ct)).Trim() == "true";
+        async Task<bool> IsBareAsync() => (await candidate.RunAsync(["rev-parse", "--is-bare-repository"], ct)).Trim() == "true";
+        try
+        {
+            _bare = await IsBareAsync();
+        }
+        catch (RepositoryException e) when (q.TrustDirectory && (e.Message.Contains("detected dubious ownership", StringComparison.Ordinal) ||
+            e.Message.Contains("unsafe repository", StringComparison.Ordinal)))
+        {
+            // Older security backports (e.g. Ubuntu 20.04 Git 2.25) ignore
+            // command-scope safe.directory. Bind the explicitly approved root
+            // instead of asking Git to discover a repository or changing HOME.
+            var marker = Path.Combine(requested, ".git");
+            candidate = new Git(q.Path)
+            {
+                TrustedDirectory = requested,
+                ExplicitGitDirectory = Path.Exists(marker) ? marker : requested
+            };
+            _bare = await IsBareAsync();
+        }
         string root = (await candidate.RunAsync(["rev-parse", _bare ? "--absolute-git-dir" : "--show-toplevel"], ct)).TrimEnd('\n');
         if (requested != root)
             throw new RepositoryException($"Open the exact repository root: {root}", -32011);

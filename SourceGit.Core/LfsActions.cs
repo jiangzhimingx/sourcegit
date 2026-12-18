@@ -295,6 +295,16 @@ public sealed partial class RepositorySession
                 static string Label(string text) => text.Replace('\r', '␍').Replace('\n', '↵').Replace('\t', '⇥');
                 foreach (var item in selected)
                 {
+                    // Git LFS 2 checks each worktree file during unlock. Validate
+                    // the entire batch before any previously selected lock is lost.
+                    var file = LfsPath(_git.Root, item.Path);
+                    if (version.StartsWith("git-lfs/2.", StringComparison.Ordinal))
+                    {
+                        if (!File.Exists(file))
+                            throw new RepositoryException("Git LFS 2 needs the locked file in this worktree. Restore it or upgrade Git LFS before unlocking.");
+                        if (!q.Force && info.Changes.Exists(c => c.Path == item.Path))
+                            throw new RepositoryException("Git LFS 2 cannot unlock files with uncommitted changes.");
+                    }
                     proof += Hash($"{item.Id}\0{item.Path}\0{item.Owner}\0{item.IsMine}");
                     details += $"\n{Label(item.Path)} · {Label(item.Owner)} · {item.Id}";
                 }

@@ -9,6 +9,7 @@ namespace SourceGit.Core;
 internal sealed partial class Git(string root, string executable = "git")
 {
     public string TrustedDirectory { get; init; }
+    public string ExplicitGitDirectory { get; init; }
     public RepositoryIdentity Identity { get; set; }
     public string Root { get; } = root;
     public static readonly UTF8Encoding Encoding = new(false, true);
@@ -57,6 +58,12 @@ internal sealed partial class Git(string root, string executable = "git")
             {
                 start.ArgumentList.Add("-c");
                 start.ArgumentList.Add("safe.directory=" + TrustedDirectory);
+                if (ExplicitGitDirectory != null)
+                {
+                    start.ArgumentList.Add("--git-dir=" + ExplicitGitDirectory);
+                    if (ExplicitGitDirectory != TrustedDirectory)
+                        start.ArgumentList.Add("--work-tree=" + TrustedDirectory);
+                }
             }
         }
         else if (write && args.Length == 1)

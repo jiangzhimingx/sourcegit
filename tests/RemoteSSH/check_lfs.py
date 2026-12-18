@@ -195,6 +195,15 @@ class LfsTests:
         ours[1]["id"] = "4"
         self.assertEqual(self.apply(plan, error=True)["code"], -32010)
         self.assertFalse(released)
+        if self.git("lfs", "version").startswith("git-lfs/2."):
+            self.plan("lfs-unlock", target="origin", lfsLockIds=["2", "4"], error=True)
+            self.assertFalse(released)
+            (self.root / "another").write_text("another")
+            (self.root / "theirs").write_text("theirs")
+            self.plan("lfs-unlock", target="origin", lfsLockIds=["2", "4"], error=True)
+            self.assertFalse(released)
+            self.git("add", "another", "theirs")
+            self.git("commit", "-qm", "add locked files")
         self.apply(self.plan("lfs-unlock", target="origin", lfsLockIds=["2", "4"]))
         self.assertCountEqual(released, [("2", False), ("4", False)])
         self.apply(self.plan("lfs-unlock", target="origin", lfsLockIds=["3"], force=True))
