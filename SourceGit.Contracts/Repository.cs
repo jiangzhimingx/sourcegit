@@ -18,6 +18,9 @@ public sealed record Revision(string Oid, string Parents, string Subject, string
 
 public sealed record Reference(string Name, string Oid, string Upstream, ulong Time);
 public sealed record TreeEntry(string Path, string Type, string Oid);
+public sealed record FileRevision(string Oid, string Parent, string Author, string Email, ulong Time, string Subject, Change Change);
+public sealed record ModuleInfo(string Name, string Path, string Oid, string Url, string Branch, string Status);
+public sealed record WorktreeInfo(string Path, string RelativePath, string Head, string Branch, bool Bare, bool Detached, bool Locked);
 public sealed record RemoteFolder(string Name, bool IsRepository);
 public sealed record StashEntry(string Name, string Oid, string Parents, ulong Time, string Message);
 
@@ -26,6 +29,15 @@ public sealed record Query
     public int Version { get; init; }
     public string RepoId { get; init; }
     public string Path { get; init; }
+    public string Module { get; init; }
+    public string Destination { get; init; }
+    public string SourceRef { get; init; }
+    public string Url { get; init; }
+    public bool Track { get; init; }
+    public bool Force { get; init; }
+    public bool Initialize { get; init; }
+    public bool Recursive { get; init; }
+    public bool UseRemote { get; init; }
     public string[] Paths { get; init; }
     public string Left { get; init; }
     public string Right { get; init; }
@@ -57,6 +69,8 @@ public sealed record Reply
     public string Root { get; init; }
     public string Parent { get; init; }
     public bool IsRepository { get; init; }
+    public List<ModuleInfo> Submodules { get; init; }
+    public List<WorktreeInfo> Worktrees { get; init; }
     public List<RemoteFolder> Folders { get; init; }
     public string Branch { get; init; }
     public string Head { get; init; }
@@ -66,12 +80,14 @@ public sealed record Reply
     public string OperationId { get; init; }
     public string Fingerprint { get; init; }
     public List<Change> Changes { get; init; }
+    public List<FileRevision> Versions { get; init; }
     public List<Revision> Commits { get; init; }
     public List<Reference> References { get; init; }
     public List<TreeEntry> Entries { get; init; }
     public List<StashEntry> StashEntries { get; init; }
     public string[] Remotes { get; init; }
     public string[] Capabilities { get; init; }
+    public int UncommittedChanges { get; init; }
     public long Epoch { get; init; }
     public bool More { get; init; }
 }

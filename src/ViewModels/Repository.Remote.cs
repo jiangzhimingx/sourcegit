@@ -11,6 +11,7 @@ namespace SourceGit.ViewModels
         public RemoteRepository Remote { get; }
         public bool IsLocal => Remote == null;
         public bool CanEdit => IsLocal || Remote.CanWrite;
+        public bool CanFetchSubmodules => IsLocal || (Remote.CanWrite && Remote.AllowNetwork);
         public bool CanSync => IsLocal || Remote.CanSync;
 
         // This instance owns the same presentation state as a local repository. The
@@ -27,13 +28,42 @@ namespace SourceGit.ViewModels
             _selectedViewIndex = Preferences.Instance.ShowLocalChangesByDefault ? 1 : 0;
         }
 
-        internal void UpdateRemote(Reply info, bool refreshRefs, bool refreshStashes)
+        internal void UpdateRemote(Reply info, bool refreshRefs, bool refreshStashes, bool refreshModules, bool refreshWorktrees)
         {
             OnPropertyChanged(nameof(CanEdit));
             OnPropertyChanged(nameof(CanSync));
-            if (refreshRefs)
+            OnPropertyChanged(nameof(CanFetchSubmodules));
+            if (refreshModules)
+            {
+                Submodules = info.Submodules.ConvertAll(m => new Models.Submodule
+                {
+                    Path = m.Path,
+                    SHA = m.Oid,
+                    URL = m.Url,
+                    Branch = m.Branch,
+                    Status = m.Status switch
+                    {
+                        "uninitialized" => Models.SubmoduleStatus.NotInited,
+                        "changed" => Models.SubmoduleStatus.RevisionChanged,
+                        "unmerged" => Models.SubmoduleStatus.Unmerged,
+                        "modified" => Models.SubmoduleStatus.Modified,
+                        _ => Models.SubmoduleStatus.Normal,
+                    },
+                });
+                VisibleSubmodules = BuildVisibleSubmodules();
+            }
+            if (refreshWorktrees)
+                Worktrees = Worktree.BuildRemote(info.Worktrees);
+
+            if (refreshRefs || refreshWorktrees)
             {
                 var branches = new List<Models.Branch>();
+                var attached = new Dictionary<string, string>();
+                foreach (var tree in info.Worktrees)
+                {
+                    if (!string.IsNullOrEmpty(tree.Branch))
+                        attached.TryAdd(tree.Branch, tree.Path);
+                }
                 var tags = new List<Models.Tag>();
                 foreach (var reference in info.References)
                 {
@@ -70,6 +100,7 @@ namespace SourceGit.ViewModels
                         IsLocal = local,
                         IsCurrent = local && name == info.Branch,
                         Upstream = reference.Upstream,
+                        WorktreePath = attached.GetValueOrDefault(reference.Name),
                         Remote = remote,
                     });
                 }

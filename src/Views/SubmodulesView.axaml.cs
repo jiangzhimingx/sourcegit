@@ -201,7 +201,7 @@ namespace SourceGit.Views
                     update.Icon = this.CreateMenuIcon("Icons.Loading");
                     update.Click += (_, ev) =>
                     {
-                        if (repo.CanCreatePopup())
+                        if (repo.CanManageLayout())
                             repo.ShowPopup(new ViewModels.UpdateSubmodules(repo, submodule));
                         ev.Handled = true;
                     };
@@ -211,7 +211,7 @@ namespace SourceGit.Views
                     move.Icon = this.CreateMenuIcon("Icons.MoveTo");
                     move.Click += (_, ev) =>
                     {
-                        if (repo.CanCreatePopup())
+                        if (repo.CanManageLayout())
                             repo.ShowPopup(new ViewModels.MoveSubmodule(repo, submodule));
                         ev.Handled = true;
                     };
@@ -221,7 +221,7 @@ namespace SourceGit.Views
                     setURL.Icon = this.CreateMenuIcon("Icons.Edit");
                     setURL.Click += (_, ev) =>
                     {
-                        if (repo.CanCreatePopup())
+                        if (repo.CanManageLayout())
                             repo.ShowPopup(new ViewModels.ChangeSubmoduleUrl(repo, submodule));
                         ev.Handled = true;
                     };
@@ -231,7 +231,7 @@ namespace SourceGit.Views
                     setBranch.Icon = this.CreateMenuIcon("Icons.Track");
                     setBranch.Click += (_, ev) =>
                     {
-                        if (repo.CanCreatePopup())
+                        if (repo.CanManageLayout())
                             repo.ShowPopup(new ViewModels.SetSubmoduleBranch(repo, submodule));
                         ev.Handled = true;
                     };
@@ -239,10 +239,10 @@ namespace SourceGit.Views
                     var deinit = new MenuItem();
                     deinit.Header = App.Text("Submodule.Deinit");
                     deinit.Icon = this.CreateMenuIcon("Icons.Undo");
-                    deinit.IsEnabled = submodule.Status != Models.SubmoduleStatus.NotInited;
+                    deinit.IsEnabled = repo.CanEdit && submodule.Status != Models.SubmoduleStatus.NotInited;
                     deinit.Click += (_, ev) =>
                     {
-                        if (repo.CanCreatePopup())
+                        if (repo.CanManageLayout())
                             repo.ShowPopup(new ViewModels.DeinitSubmodule(repo, submodule.Path));
                         ev.Handled = true;
                     };
@@ -252,17 +252,22 @@ namespace SourceGit.Views
                     rm.Icon = this.CreateMenuIcon("Icons.Clear");
                     rm.Click += (_, ev) =>
                     {
-                        if (repo.CanCreatePopup())
+                        if (repo.CanManageLayout())
                             repo.ShowPopup(new ViewModels.DeleteSubmodule(repo, submodule.Path));
                         ev.Handled = true;
                     };
+
+                    update.IsEnabled = repo.CanFetchSubmodules;
+                    move.IsEnabled = setURL.IsEnabled = setBranch.IsEnabled = rm.IsEnabled = repo.CanEdit;
 
                     var histories = new MenuItem();
                     histories.Header = App.Text("Submodule.Histories");
                     histories.Icon = this.CreateMenuIcon("Icons.Histories");
                     histories.Click += (_, ev) =>
                     {
-                        this.ShowWindow(new ViewModels.FileHistories(repo.FullPath, submodule.Path));
+                        this.ShowWindow(repo.IsLocal
+                            ? new ViewModels.FileHistories(repo.FullPath, submodule.Path)
+                            : new ViewModels.FileHistories(repo, submodule.Path));
                         ev.Handled = true;
                     };
 

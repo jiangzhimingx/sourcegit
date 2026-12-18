@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -37,9 +38,26 @@ namespace SourceGit.ViewModels
                 _launcher.OpenSSHOn(_session, ParentPath(Root));
         }
 
+        internal LauncherPage OwnerPage => _launcher.Pages.FirstOrDefault(p => p.Data == this);
+
+        internal void OpenRelated(string path)
+        {
+            if (!Connected || _session == null)
+                return;
+            foreach (var page in _launcher.Pages)
+            {
+                if (page.Data is RemoteRepository { Connected: true } other && other._session == _session && other.Root == path)
+                {
+                    _launcher.ActivePage = page;
+                    return;
+                }
+            }
+            _launcher.OpenSSHOn(_session, path, true);
+        }
+
         public void UseServer(RemoteServer server) => UseServer(server, null);
 
-        internal void UseServer(RemoteServer server, string folder)
+        internal void UseServer(RemoteServer server, string folder, bool open = false)
         {
             if (_closed || Busy || ConnectingOrConnected || !Servers.Contains(server))
                 return;
@@ -49,7 +67,15 @@ namespace SourceGit.ViewModels
             Host = server.Host;
             Port = server.Port;
             AttachServer(server);
-            _ = RunAsync(() => ListFoldersAsync(folder));
+            if (open)
+            {
+                Root = folder;
+                OpenRepository();
+            }
+            else
+            {
+                _ = RunAsync(() => ListFoldersAsync(folder));
+            }
         }
 
         private void AttachServer(RemoteServer server)
@@ -122,7 +148,7 @@ namespace SourceGit.ViewModels
             if (!Browsing || Busy)
                 return;
             var path = SelectedPath;
-            if (path?.StartsWith('/') != true)
+            if (path?.StartsWith('/') != true && path != "~" && path?.StartsWith("~/", StringComparison.Ordinal) != true)
             {
                 Error = App.Text("RemoteSSH.InvalidPath");
                 return;

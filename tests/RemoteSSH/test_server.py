@@ -98,7 +98,7 @@ class RemoteTests(unittest.TestCase):
         self.a = self.git("rev-parse", "HEAD")
         self.s = Session(SERVER, self.env)
         self.addCleanup(self.s.close)
-        self.assertEqual(self.s.call("session.hello", version=3)["version"], 3)
+        self.assertEqual(self.s.call("session.hello", version=4)["version"], 4)
 
     def open(self, write=False):
         info = self.s.call("repo.open", path=str(self.root), write=write)
@@ -117,6 +117,143 @@ class RemoteTests(unittest.TestCase):
         (linked / "one").write_text("worktree change\n")
         self.repo = info["repoId"]
         self.assertIn("+worktree change", self.call("diff.open", path="one")["text"])
+
+    def test_complete_remote_directories(self):
+        for i in range(210):
+            (self.root / f"folder-{i:03d}").mkdir()
+        base = str(self.root) + "/"
+        for name in ["中文 测试", "中文 另一个", "one project"]:
+            (self.root / name).mkdir()
+        found = self.s.call("server.complete", path=base + "中文")
+        self.assertEqual(found["text"], base + "中文 ")
+        self.assertEqual({f["name"] for f in found["folders"]}, {"中文 测试", "中文 另一个"})
+        self.assertEqual(self.s.call("server.complete", path=base + "one")["text"], base + "one project/")
+        self.assertFalse(self.s.call("server.complete", path=base + "missing")["folders"])
+        self.assertTrue(self.s.call("server.complete", path=base + "fo")["more"])
+        self.s.call("server.complete", path="relative/path", error=True)
+        home = self.s.call("server.list")["root"]
+        self.assertEqual(self.s.call("server.list", path="~/")["root"], home)
+
+    def module_fixture(self):
+        name = "deps/子模块 with spaces"
+        source = Path(self.folder.name) / "source"
+        self.git("clone", "-q", str(self.root), str(source))
+        self.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", "--name", "alias.name", str(source), name)
+        self.git("commit", "-qm", "module")
+        return name, source
+
+    def test_file_history_and_restore(self):
+        self.git("mv", "one", "two 中文")
+        self.git("commit", "-qm", "rename")
+        (self.root / "two 中文").write_text("next\n")
+        self.git("commit", "-qam", "change")
+        self.open(True)
+        history = self.call("history.file", path="two 中文")["versions"]
+        self.assertEqual([v["subject"] for v in history], ["change", "rename", "first"])
+        self.assertEqual([v["change"]["path"] for v in history], ["two 中文", "two 中文", "one"])
+        self.assertEqual(history[1]["change"]["originalPath"], "one")
+        self.assertEqual(self.call("history.tree", path="two 中文", action="entry", right=history[1]["oid"])["entries"][0]["type"], "blob")
+        plan = self.plan("restore-revision", path="two 中文", right=history[1]["oid"])
+        (self.root / "two 中文").write_text("other\n")
+        self.apply(plan, error=True)
+        self.apply(self.plan("restore-revision", path="two 中文", right=history[1]["oid"]))
+        self.assertEqual((self.root / "two 中文").read_text(), "first\n")
+        self.plan("restore-revision", path="missing", right=self.a, error=True)
+
+    def test_submodule_lifecycle(self):
+        name, source = self.module_fixture()
+        info = self.open(True)
+        module = info["submodules"][0]
+        self.assertEqual((module["path"], module["status"], module["oid"], module["url"]),
+                         (name, "normal", self.a, str(source)))
+        self.assertEqual(self.call("history.file", path=name)["versions"][0]["subject"], "module")
+        child = self.root / name
+        (child / "one").write_text("dirty")
+        self.assertEqual(self.call("repo.refresh")["submodules"][0]["status"], "modified")
+        self.git("-C", name, "-c", "user.name=test", "-c", "user.email=t@example.org", "commit", "-qam", "next")
+        info = self.call("repo.refresh")
+        self.assertEqual(info["submodules"][0]["status"], "changed")
+        self.assertEqual(info["submodules"][0]["oid"], self.git("-C", name, "rev-parse", "HEAD"))
+        details = self.call("submodule.revision", module=name, right=info["submodules"][0]["oid"])
+        self.assertEqual(details["commits"][0]["subject"], "next")
+        pair = dict(module=name, left=self.a, right=info["submodules"][0]["oid"])
+        self.assertEqual(self.call("history.compare", **pair)["changes"][0]["path"], "one")
+        self.assertIn("+dirty", self.call("diff.open", path="one", **pair)["text"])
+        self.call("history.compare", module="../", left=self.a, right=self.a, error=True)
+        self.plan("branch", module=name, target="unexpected", error=True)
+        self.apply(self.plan("stage", path=name))
+        self.assertEqual(self.git("-c", "core.quotePath=false", "diff", "--cached", "--name-only"), name)
+        self.apply(self.plan("unstage", path=name))
+        self.plan("submodule-update", paths=[name], error=True)
+        self.plan("submodule-remove", path="one", error=True)
+        self.plan("submodule-move", path=name, destination="../outside", error=True)
+        self.apply(self.plan("submodule-branch", path=name, target="main"))
+        self.assertEqual(self.call("repo.refresh")["submodules"][0]["branch"], "main")
+        self.apply(self.plan("submodule-url", path=name, url="https://example.invalid/module"))
+        self.assertEqual(self.call("repo.refresh")["submodules"][0]["url"], "https://example.invalid/module")
+        self.apply(self.plan("stage", path=".gitmodules"))
+        self.apply(self.plan("submodule-move", path=name, destination="relocated"))
+        self.assertEqual(self.call("repo.refresh")["submodules"][0]["path"], "relocated")
+        self.apply(self.plan("submodule-deinit", path="relocated", force=True))
+        self.assertEqual(self.call("repo.refresh")["submodules"][0]["status"], "uninitialized")
+        self.apply(self.plan("submodule-remove", path="relocated", force=True))
+        self.assertEqual(self.call("repo.refresh")["submodules"], [])
+
+    def test_submodule_add_update_and_network_permissions(self):
+        source = Path(self.folder.name) / "source"
+        self.git("clone", "-q", str(self.root), str(source))
+        self.open(True)
+        self.plan("submodule-add", path="lib", url=str(source), error=True)
+        self.repo = self.s.call("repo.open", path=str(self.root), write=True, network=True)["repoId"]
+        self.plan("submodule-add", path="lib", url="ext::invalid", error=True)
+        self.apply(self.plan("submodule-add", path="lib", url=str(source), recursive=True))
+        self.git("commit", "-qm", "added")
+        self.apply(self.plan("submodule-deinit", path="lib"))
+        self.apply(self.plan("submodule-update", paths=["lib"], initialize=True, recursive=True))
+        self.assertTrue((self.root / "lib/one").exists())
+        self.plan("submodule-update", paths=["one"], error=True)
+
+    def test_worktree_branch_tracking_and_stale_actions(self):
+        self.git("remote", "add", "origin", "https://example.invalid/team/sample")
+        self.git("update-ref", "refs/remotes/origin/topic", self.a)
+        self.open(True)
+        linked = str(Path(self.folder.name) / "tracking tree")
+        self.apply(self.plan("worktree-add", destination=linked, target="work", track=True, sourceRef="refs/remotes/origin/topic"))
+        self.assertEqual(self.git("-C", linked, "rev-parse", "--symbolic-full-name", "@{u}"), "refs/remotes/origin/topic")
+        self.plan("worktree-add", destination=str(self.root / "one"), target="new", error=True)
+        self.plan("worktree-add", destination=linked + "-bad", sourceRef="refs/heads/not-real", error=True)
+        removal = self.plan("worktree-remove", destination=linked)
+        self.git("worktree", "lock", linked)
+        self.apply(removal, error=True)
+        self.assertTrue(Path(linked).exists())
+        self.git("worktree", "unlock", linked)
+        self.repo = self.s.call("repo.open", path=linked, write=True)["repoId"]
+        self.plan("worktree-remove", destination=linked, force=True, error=True)
+
+    def test_worktree_lifecycle(self):
+        linked = str(Path(self.folder.name) / "linked 工作树")
+        self.open()
+        self.plan("worktree-add", destination=linked, target="linked", error=True)
+        self.open(True)
+        self.apply(self.plan("worktree-add", destination=linked, target="linked"))
+        info = self.call("repo.refresh")
+        self.assertEqual([wt["path"] for wt in info["worktrees"]], [str(self.root), linked])
+        self.assertEqual(info["worktrees"][1]["branch"], "refs/heads/linked")
+        self.plan("worktree-remove", destination=str(self.root), force=True, error=True)
+        self.plan("worktree-remove", destination=str(self.file), error=True)
+        self.apply(self.plan("worktree-lock", destination=linked))
+        peer = self.s.call("repo.open", path=linked)
+        self.assertTrue(peer["worktrees"][1]["locked"])
+        self.assertEqual(peer["worktrees"][1]["relativePath"], ".")
+        self.apply(self.plan("worktree-unlock", destination=linked))
+        self.s.call("repo.close", repoId=peer["repoId"])
+        self.apply(self.plan("worktree-remove", destination=linked))
+        self.assertFalse(Path(linked).exists())
+        self.apply(self.plan("worktree-add", destination=linked, sourceRef="refs/heads/linked"))
+        self.assertEqual(self.git("-C", linked, "symbolic-ref", "HEAD"), "refs/heads/linked")
+        self.git("worktree", "add", "-q", "--detach", linked + "-detached")
+        self.assertTrue(any(t["detached"] for t in self.call("repo.refresh")["worktrees"]))
+        self.apply(self.plan("worktree-prune"))
 
     def test_history(self):
         (self.root/"middle").write_text("from C\n")
@@ -324,7 +461,7 @@ class RemoteTests(unittest.TestCase):
         self.s.process.wait(timeout=15)
         self.s = Session(SERVER, self.env)
         self.addCleanup(self.s.close)
-        self.s.call("session.hello", version=3)
+        self.s.call("session.hello", version=4)
         self.open(True)
         self.assertEqual(self.call("operation.status", operationId=plan["operationId"])["state"], "succeeded")
         self.apply(plan, error=True)

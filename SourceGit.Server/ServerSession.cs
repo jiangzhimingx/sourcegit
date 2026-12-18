@@ -13,10 +13,12 @@ internal sealed class ServerSession : IAsyncDisposable
 
     public async Task<Reply> CallAsync(string method, Query query, CancellationToken ct)
     {
-        if (method == "server.list")
-            return ListFolders(query, ct);
+        if (method is "server.list" or "server.complete")
+            return ListFolders(query, method == "server.complete", ct);
         if (method == "repo.open")
         {
+            if (query.Path != null)
+                query = query with { Path = ExpandHome(query.Path) };
             var session = new RepositorySession();
             try
             {
@@ -49,10 +51,17 @@ internal sealed class ServerSession : IAsyncDisposable
             await repo.DisposeAsync();
     }
 
-    private static Reply ListFolders(Query query, CancellationToken ct)
+    private static string ExpandHome(string path)
     {
-        const int pageSize = 200;
-        var path = query.Path ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (path == "~" || path.StartsWith("~/", StringComparison.Ordinal))
+            return Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd('/') + path[1..];
+        return path;
+    }
+
+    private static Reply ListFolders(Query query, bool complete, CancellationToken ct)
+    {
+        int pageSize = complete ? 50 : 200;
+        var path = ExpandHome(query.Path ?? "~");
         if (string.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path) || path.Contains('\0') || query.Offset < 0)
             throw new RepositoryException("Enter an absolute directory path.", -32602);
 
@@ -64,16 +73,33 @@ internal sealed class ServerSession : IAsyncDisposable
 
         try
         {
+            var prefix = complete ? Path.GetFileName(path) : "";
+            if (prefix.Length > 0)
+                path = path[..^prefix.Length];
             var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
             var names = new List<string>();
             foreach (var child in Directory.EnumerateDirectories(root))
             {
                 ct.ThrowIfCancellationRequested();
                 var name = Path.GetFileName(child);
-                if (name != ".git")
+                if (name != ".git" && name.StartsWith(prefix, StringComparison.Ordinal))
                     names.Add(name);
             }
             names.Sort(StringComparer.Ordinal);
+            string completion = null;
+            if (complete && names.Count > 0)
+            {
+                // In ordinal order the first and last matches determine the common
+                // prefix across every page, including names outside the suggestion list.
+                var first = names[0];
+                var last = names[^1];
+                int length = 0;
+                while (length < first.Length && length < last.Length && first[length] == last[length])
+                    length++;
+                if (length > 0 && char.IsHighSurrogate(first[length - 1]))
+                    length--;
+                completion = root.TrimEnd('/') + "/" + first[..length] + (names.Count == 1 ? "/" : "");
+            }
             var folders = new List<RemoteFolder>();
             foreach (var name in names.Skip(query.Offset).Take(pageSize))
             {
@@ -83,6 +109,7 @@ internal sealed class ServerSession : IAsyncDisposable
             return new()
             {
                 Root = root,
+                Text = completion,
                 Parent = Path.GetDirectoryName(root),
                 IsRepository = IsRepository(root),
                 Folders = folders,

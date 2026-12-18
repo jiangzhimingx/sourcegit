@@ -27,6 +27,11 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (MoveTo == Submodule.Path)
+                return true;
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new() { Action = "submodule-move", Path = Submodule.Path, Destination = MoveTo });
+
             ProgressDescription = "Moving submodule ...";
 
             var oldPath = Native.OS.GetAbsPath(_repo.FullPath, Submodule.Path);

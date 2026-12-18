@@ -105,10 +105,10 @@ namespace SourceGit.ViewModels
         }
 
         internal DiffContext(RemoteRepository remote, Models.Change change, string left, string right,
-            bool staged = false)
+            bool staged = false, string module = null)
         {
             _remote = remote;
-            _query = new Contracts.Query { Path = change.Path, Left = left, Right = right, Staged = staged };
+            _query = new Contracts.Query { Path = change.Path, Left = left, Right = right, Staged = staged, Module = module };
             _option = right == null ? new Models.DiffOption(change, !staged) { IsRemote = true } :
                 new Models.DiffOption(left, right, change) { IsRemote = true };
             Title = string.IsNullOrEmpty(change.OriginalPath) ? change.Path : $"{change.OriginalPath} → {change.Path}";
@@ -146,7 +146,22 @@ namespace SourceGit.ViewModels
                 IsIgnoreWhitespaceVisible = !blame;
                 OldMode = result?.OldMode ?? 0;
                 NewMode = result?.NewMode ?? 0;
-                if (result?.TextDiff is { } data)
+                if (result?.IsSubmoduleChange == true && query.Module == null)
+                {
+                    var module = new Models.SubmoduleDiff
+                    {
+                        Remote = _remote,
+                        ModulePath = query.Path,
+                        FullPath = _remote.Workspace.GetDisplayPath(query.Path),
+                        Old = await _remote.GetModuleRevisionAsync(query.Path, result.OldHash),
+                        New = await _remote.GetModuleRevisionAsync(query.Path,
+                            reply.Text.Contains($"+Subproject commit {result.NewHash}-dirty", StringComparison.Ordinal)
+                                ? result.NewHash + "-dirty" : result.NewHash),
+                    };
+                    if (version == _remoteVersion)
+                        Content = module;
+                }
+                else if (result?.TextDiff is { } data)
                     Content = Preferences.Instance.UseSideBySideDiff && !data.IsNewOrDeletedFile
                         ? new TwoSideTextDiff(_option, data, _content as TextDiffContext)
                         : new CombinedTextDiff(_option, data, _content as TextDiffContext);

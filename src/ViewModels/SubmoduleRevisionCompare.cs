@@ -8,6 +8,8 @@ namespace SourceGit.ViewModels
 {
     public class SubmoduleRevisionCompare : ObservableObject
     {
+        public bool IsLocal => _remote == null;
+
         public bool IsLoading
         {
             get => _isLoading;
@@ -46,7 +48,9 @@ namespace SourceGit.ViewModels
                 if (SetProperty(ref _changeSelection, value))
                 {
                     if (value is { Count: 1, HasFolder: false })
-                        DiffContext = new DiffContext(_repo, new Models.DiffOption(_base.SHA, _to.SHA, value.Changes[0]), _diffContext);
+                        DiffContext = IsLocal
+                            ? new DiffContext(_repo, new Models.DiffOption(_base.SHA, _to.SHA, value.Changes[0]), _diffContext)
+                            : new DiffContext(_remote, value.Changes[0], _base.SHA, _to.SHA, module: _module);
                     else
                         DiffContext = null;
                 }
@@ -72,6 +76,8 @@ namespace SourceGit.ViewModels
         public SubmoduleRevisionCompare(Models.SubmoduleDiff diff)
         {
             _repo = diff.FullPath;
+            _remote = diff.Remote;
+            _module = diff.ModulePath;
             _base = diff.Old.Commit;
             _to = diff.New.Commit;
 
@@ -91,7 +97,7 @@ namespace SourceGit.ViewModels
 
         public string GetAbsPath(string path)
         {
-            return Native.OS.GetAbsPath(_repo, path);
+            return IsLocal ? Native.OS.GetAbsPath(_repo, path) : $"{_repo}/{path}";
         }
 
         public void OpenInExternalDiffTool(Models.Change change)
@@ -109,6 +115,31 @@ namespace SourceGit.ViewModels
             IsLoading = true;
             VisibleChanges = [];
             ChangeSelection = new(null);
+
+            if (!IsLocal)
+            {
+                var version = ++_version;
+                _ = _remote.ReadAsync(async () =>
+                {
+                    try
+                    {
+                        var changes = await _remote.CompareAsync(_base.SHA, _to.SHA, _module);
+                        if (_version != version)
+                            return;
+                        _changes = changes;
+                        TotalChanges = changes.Count;
+                        RefreshVisible();
+                        if (VisibleChanges.Count > 0)
+                            ChangeSelection = new(VisibleChanges.GetRange(0, 1));
+                    }
+                    finally
+                    {
+                        if (_version == version)
+                            IsLoading = false;
+                    }
+                });
+                return;
+            }
 
             Task.Run(async () =>
             {
@@ -161,6 +192,9 @@ namespace SourceGit.ViewModels
             }
         }
 
+        private readonly RemoteRepository _remote;
+        private readonly string _module;
+        private int _version;
         private string _repo;
         private bool _isLoading = true;
         private Models.Commit _base = null;

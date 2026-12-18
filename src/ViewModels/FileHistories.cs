@@ -25,6 +25,8 @@ namespace SourceGit.ViewModels
 
     public class FileHistoriesSingleRevision : ObservableObject
     {
+        public bool CanRestore => _ssh == null || _ssh.CanEdit;
+
         public bool IsDiffMode
         {
             get => _viewMode.IsDiff;
@@ -44,8 +46,9 @@ namespace SourceGit.ViewModels
             set => SetProperty(ref _viewContent, value);
         }
 
-        public FileHistoriesSingleRevision(string repo, Models.FileVersion revision, FileHistoriesSingleRevisionViewMode viewMode)
+        public FileHistoriesSingleRevision(string repo, Models.FileVersion revision, FileHistoriesSingleRevisionViewMode viewMode, Repository ssh = null)
         {
+            _ssh = ssh;
             _repo = repo;
             _file = revision.Path;
             _revision = revision;
@@ -64,6 +67,8 @@ namespace SourceGit.ViewModels
 
         public async Task<bool> ResetToSelectedRevisionAsync()
         {
+            if (_ssh != null)
+                return _ssh.Remote.Workspace == _ssh && await _ssh.Remote.WriteAsync(new() { Action = "restore-revision", Path = _file, Right = _revision.SHA });
             return await new Commands.Checkout(_repo)
                 .FileWithRevisionAsync(_file, $"{_revision.SHA}")
                 .ConfigureAwait(false);
@@ -88,6 +93,36 @@ namespace SourceGit.ViewModels
 
         private void RefreshViewContent()
         {
+            if (_ssh?.Remote is { } remote)
+            {
+                var revision = _revision;
+                var file = _file;
+                ViewContent = null;
+                if (remote.Workspace != _ssh)
+                    return;
+                if (_viewMode.IsDiff)
+                {
+                    ViewContent = new DiffContext(remote, revision.Change, revision.HasParent ? revision.Parent : null, revision.SHA);
+                    return;
+                }
+                _ = remote.ReadAsync(async () =>
+                {
+                    var query = new Contracts.Query { Right = revision.SHA, Path = file, Action = "entry" };
+                    var entries = await remote.CallAsync("history.tree", query);
+                    object content = null;
+                    if (entries.Entries.Count == 1)
+                    {
+                        var entry = entries.Entries[0];
+                        if (entry.Type == "commit")
+                            content = await remote.GetModuleRevisionAsync(file, entry.Oid);
+                        else if (entry.Type == "blob")
+                            content = new Models.RevisionTextFile { FileName = file, Content = (await remote.CallAsync("history.blob", query)).Text };
+                    }
+                    if (_revision == revision && !_viewMode.IsDiff)
+                        ViewContent = new FileHistoriesRevisionFile(file, content);
+                });
+                return;
+            }
             if (_viewMode.IsDiff)
             {
                 ViewContent = new DiffContext(_repo, new(_revision), _viewContent as DiffContext);
@@ -162,6 +197,7 @@ namespace SourceGit.ViewModels
         }
 
         private string _repo = null;
+        private readonly Repository _ssh;
         private string _file = null;
         private Models.FileVersion _revision = null;
         private FileHistoriesSingleRevisionViewMode _viewMode = null;
@@ -188,28 +224,52 @@ namespace SourceGit.ViewModels
             set => SetProperty(ref _viewContent, value);
         }
 
-        public FileHistoriesCompareRevisions(string repo, Models.FileVersion start, Models.FileVersion end)
+        public FileHistoriesCompareRevisions(string repo, Models.FileVersion start, Models.FileVersion end, Repository ssh = null)
         {
+            _ssh = ssh;
             _repo = repo;
             _startPoint = start;
             _endPoint = end;
-            _viewContent = new(_repo, new(start, end));
+            _viewContent = CreateDiff();
         }
 
         public void Swap()
         {
             (StartPoint, EndPoint) = (_endPoint, _startPoint);
-            ViewContent = new(_repo, new(_startPoint, _endPoint), _viewContent);
+            ViewContent = CreateDiff();
+        }
+
+        private DiffContext CreateDiff()
+        {
+            if (_ssh == null)
+                return new(_repo, new(_startPoint, _endPoint), _viewContent);
+            return _ssh.Remote.Workspace == _ssh
+                ? new DiffContext(_ssh.Remote, _endPoint.Change, _startPoint.SHA, _endPoint.SHA)
+                : null;
         }
 
         public async Task<bool> SaveAsPatch(string saveTo)
         {
+            if (_ssh != null)
+            {
+                if (_ssh.Remote.Workspace != _ssh)
+                    return false;
+                var reply = await _ssh.Remote.CallAsync("diff.open", new Contracts.Query
+                {
+                    Left = _startPoint.SHA,
+                    Right = _endPoint.SHA,
+                    Path = _endPoint.Path,
+                });
+                await File.WriteAllTextAsync(saveTo, reply.Text);
+                return true;
+            }
             return await Commands.SaveChangesAsPatch
                 .ProcessRevisionCompareChangesAsync(_repo, _changes, _startPoint.SHA, _endPoint.SHA, saveTo)
                 .ConfigureAwait(false);
         }
 
         private string _repo = null;
+        private readonly Repository _ssh;
         private Models.FileVersion _startPoint = null;
         private Models.FileVersion _endPoint = null;
         private List<Models.Change> _changes = [];
@@ -251,6 +311,34 @@ namespace SourceGit.ViewModels
             private set => SetProperty(ref _viewContent, value);
         }
 
+        public FileHistories(Repository ssh, string file, string commit = null)
+        {
+            _ssh = ssh;
+            _repo = ssh.FullPath;
+            Title = string.IsNullOrEmpty(commit) ? file : $"{file} @ {commit}";
+            _ = ssh.Remote.ReadAsync(async () =>
+            {
+                try
+                {
+                    var result = await ssh.Remote.CallAsync("history.file", new Contracts.Query { Path = file, Right = commit });
+                    Revisions = result.Versions.ConvertAll(v => new Models.FileVersion
+                    {
+                        SHA = v.Oid,
+                        Parent = v.Parent,
+                        HasParent = !string.IsNullOrEmpty(v.Parent),
+                        Author = Models.User.FindOrAdd($"{v.Author}±{v.Email}"),
+                        AuthorTime = v.Time,
+                        Subject = v.Subject,
+                        Change = Repository.ToChange(v.Change),
+                    });
+                }
+                finally
+                {
+                    IsLoading = false;
+                }
+            });
+        }
+
         public FileHistories(string repo, string file, string commit = null)
         {
             if (!string.IsNullOrEmpty(commit))
@@ -276,6 +364,12 @@ namespace SourceGit.ViewModels
 
         public void NavigateToCommit(Models.FileVersion revision)
         {
+            if (_ssh != null)
+            {
+                if (_ssh.Remote.Workspace == _ssh)
+                    _ssh.NavigateToCommit(revision.SHA);
+                return;
+            }
             var launcher = App.GetLauncher();
             if (launcher != null)
             {
@@ -290,13 +384,24 @@ namespace SourceGit.ViewModels
             }
         }
 
-        public string GetCommitFullMessage(Models.FileVersion revision)
+        public async Task<string> GetCommitFullMessageAsync(Models.FileVersion revision)
         {
             var sha = revision.SHA;
             if (_fullCommitMessages.TryGetValue(sha, out var msg))
                 return msg;
 
-            msg = new Commands.QueryCommitFullMessage(_repo, sha).GetResult();
+            if (_ssh != null)
+            {
+                if (_ssh.Remote.Workspace != _ssh)
+                    return revision.Subject;
+                await _ssh.Remote.ReadAsync(async () =>
+                {
+                    msg = (await _ssh.Remote.CallAsync("history.detail", new Contracts.Query { Right = sha })).Text;
+                });
+                msg ??= revision.Subject;
+            }
+            else
+                msg = new Commands.QueryCommitFullMessage(_repo, sha).GetResult();
             _fullCommitMessages[sha] = msg;
             return msg;
         }
@@ -313,11 +418,11 @@ namespace SourceGit.ViewModels
                 if (_viewContent is FileHistoriesSingleRevision single)
                     single.SetRevision(_selectedRevisions[0]);
                 else
-                    ViewContent = new FileHistoriesSingleRevision(_repo, _selectedRevisions[0], _viewMode);
+                    ViewContent = new FileHistoriesSingleRevision(_repo, _selectedRevisions[0], _viewMode, _ssh);
             }
             else if (count == 2)
             {
-                ViewContent = new FileHistoriesCompareRevisions(_repo, _selectedRevisions[0], _selectedRevisions[1]);
+                ViewContent = new FileHistoriesCompareRevisions(_repo, _selectedRevisions[0], _selectedRevisions[1], _ssh);
             }
             else
             {
@@ -325,6 +430,7 @@ namespace SourceGit.ViewModels
             }
         }
 
+        private readonly Repository _ssh;
         private readonly string _repo = null;
         private bool _isLoading = true;
         private FileHistoriesSingleRevisionViewMode _viewMode = new();

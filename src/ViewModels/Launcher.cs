@@ -167,7 +167,7 @@ namespace SourceGit.ViewModels
 
         public void OpenSSH() => OpenSSHOn(null, null);
 
-        internal void OpenSSHOn(RemoteServer server, string folder)
+        internal void OpenSSHOn(RemoteServer server, string folder, bool open = false)
         {
             if (_activePage is not { Data: Welcome, Popup: null })
                 AddNewTab();
@@ -177,7 +177,7 @@ namespace SourceGit.ViewModels
             var remote = new RemoteRepository(node, this);
             _activePage.Data = remote;
             if (server != null)
-                remote.UseServer(server, folder);
+                remote.UseServer(server, folder, open);
             PostActivePageChanged();
         }
 

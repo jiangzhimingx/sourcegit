@@ -3,6 +3,7 @@
     public class FileVersion
     {
         public string SHA { get; set; } = string.Empty;
+        public string Parent { get; set; }
         public bool HasParent { get; set; } = false;
         public User Author { get; set; } = User.Invalid;
         public ulong AuthorTime { get; set; } = 0;

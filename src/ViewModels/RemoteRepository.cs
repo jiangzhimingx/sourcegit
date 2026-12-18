@@ -140,7 +140,10 @@ namespace SourceGit.ViewModels
             SelectedFolder = null;
             IsRepository = MoreFolders = false;
             if (Workspace != null)
+            {
                 _draft = Workspace.WorkingCopy.CommitMessage;
+                OwnerPage?.CancelPopup();
+            }
             Workspace = null;
             _historyVersion++;
             _dirty = false;
@@ -191,13 +194,15 @@ namespace SourceGit.ViewModels
             var refreshRefs = _info == null || info.Branch != _info.Branch || info.Head != _info.Head ||
                 !info.References.SequenceEqual(_info.References) || !info.Remotes.SequenceEqual(_info.Remotes);
             var refreshStashes = _info == null || !info.StashEntries.SequenceEqual(_info.StashEntries);
+            var refreshModules = _info == null || !info.Submodules.SequenceEqual(_info.Submodules);
+            var refreshWorktrees = _info == null || !info.Worktrees.SequenceEqual(_info.Worktrees);
             _info = info;
             Access = App.Text(CanWrite ? "RemoteSSH.Writable" : "RemoteSSH.ReadOnly");
             State = info.State;
             CanSync = CanWrite && AllowNetwork && info.Remotes.Length > 0 && State == "ready";
             InProgress = State is not ("ready" or "bisect");
             CanSkip = InProgress && State != "merge";
-            Workspace.UpdateRemote(info, refreshRefs, refreshStashes);
+            Workspace.UpdateRemote(info, refreshRefs, refreshStashes, refreshModules, refreshWorktrees);
         }
 
         public void ShowHistory() => _ = ReadAsync(() => LoadHistoryAsync(false));
@@ -289,9 +294,20 @@ namespace SourceGit.ViewModels
             return commit;
         }
 
-        internal async Task<List<Models.Change>> CompareAsync(string left, string right)
+        internal async Task<Models.RevisionSubmodule> GetModuleRevisionAsync(string path, string revision)
         {
-            var result = await CallAsync("history.compare", new Query { Left = left, Right = right });
+            if (string.IsNullOrEmpty(revision) || revision.All(c => c == '0'))
+                return null;
+            var dirty = revision.EndsWith("-dirty", StringComparison.Ordinal);
+            var sha = dirty ? revision[..^6] : revision;
+            var result = await CallAsync("submodule.revision", new Query { Module = path, Right = sha, Action = dirty ? "dirty" : null });
+            return result.Commits.Count == 0 ? new Models.RevisionSubmodule(sha) :
+                new Models.RevisionSubmodule(ToCommit(result.Commits[0]), result.Text, result.UncommittedChanges);
+        }
+
+        internal async Task<List<Models.Change>> CompareAsync(string left, string right, string module = null)
+        {
+            var result = await CallAsync("history.compare", new Query { Left = left, Right = right, Module = module });
             return result.Changes.ConvertAll(Repository.ToChange);
         }
 
@@ -341,11 +357,14 @@ namespace SourceGit.ViewModels
                 Write(new Query { Action = unstage ? "unstage" : "stage", Paths = changes.Select(x => x.Path).ToArray() });
         }
 
-        internal void Write(Query request)
+        internal void Write(Query request) => _ = WriteAsync(request);
+
+        internal async Task<bool> WriteAsync(Query request)
         {
             if (!CanWrite || Busy || !Connected)
-                return;
-            _ = RunAsync(async () =>
+                return false;
+            bool succeeded = false;
+            await RunAsync(async () =>
             {
                 var plan = await CallAsync("working.plan", request with
                 {
@@ -361,6 +380,7 @@ namespace SourceGit.ViewModels
                 {
                     await CallAsync("working.apply", new Query { Ticket = plan.Ticket, OperationId = plan.OperationId });
                     _unresolved = null;
+                    succeeded = true;
                     if (request.Action is "commit" or "amend")
                     {
                         Workspace.WorkingCopy.UseAmend = false;
@@ -379,6 +399,7 @@ namespace SourceGit.ViewModels
                     _dirty = true;
                 }
             });
+            return succeeded;
         }
 
         private string UnknownOperation() => _unresolved is { } pending ? "\n" + App.Text("RemoteSSH.Pending", pending.Id) : "";

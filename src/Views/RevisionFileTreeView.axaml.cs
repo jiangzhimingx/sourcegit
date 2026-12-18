@@ -373,7 +373,7 @@ namespace SourceGit.Views
             {
                 if (!repo.IsLocal)
                 {
-                    RemoteMenus.Files(grid, [new Models.Change { Path = obj.Path }]);
+                    RemoteMenus.Files(grid, [new Models.Change { Path = obj.Path }], history: obj.Type == Models.ObjectType.Tree ? null : repo, revision: commit.SHA);
                     e.Handled = true;
                     return;
                 }

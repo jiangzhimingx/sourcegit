@@ -25,9 +25,12 @@ public sealed partial class RepositorySession : IRepositorySession
             throw new RepositoryException("Invalid repository session.", -32001);
         if (query.Path != null)
             ValidatePath(query.Path);
+        if (query.Module != null)
+            return await ReadModuleRevisionAsync(method, query, cancellation);
         return method switch
         {
             "repo.refresh" => await RefreshAsync(cancellation),
+            "history.file" => await FileHistoryAsync(query, cancellation),
             "history.page" => await HistoryAsync(query, cancellation),
             "history.compare" => await CompareAsync(query, cancellation),
             "history.detail" => new() { Text = await Run(["show", "--no-patch", "--format=%B", Oid(query.Right)], cancellation) },
@@ -134,6 +137,7 @@ public sealed partial class RepositorySession : IRepositorySession
             ulong.TryParse(fields[4], out var time);
             refs.Add(new(fields[0], fields[2].Length > 0 ? fields[2] : fields[1], fields[3], time));
         }
+        var changes = GitChanges.Status(status);
         var entries = Lines(stashes).Select(line => line.Split('\0')).ToList();
         return new()
         {
@@ -142,7 +146,9 @@ public sealed partial class RepositorySession : IRepositorySession
             Head = head,
             Branch = branch,
             State = InProgress(),
-            Changes = GitChanges.Status(status),
+            Changes = changes,
+            Submodules = await ReadModulesAsync(changes, ct),
+            Worktrees = await ReadWorktreesAsync(ct),
             References = refs,
             Remotes = Lines(await Run(["remote"], ct)),
             StashEntries = entries.ConvertAll(x => new StashEntry(x[0], x[1], x[3], ulong.Parse(x[4]), x[2])),
@@ -151,7 +157,7 @@ public sealed partial class RepositorySession : IRepositorySession
     }
 
     private Task<string> StatusAsync(CancellationToken ct)
-        => Run(["status", "--porcelain=v2", "--branch", "-z", "-uall", "--ignore-submodules=dirty"], ct);
+        => Run(["status", "--porcelain=v2", "--branch", "-z", "-uall", "--ignore-submodules=none"], ct);
 
     private string InProgress()
     {
@@ -172,6 +178,8 @@ public sealed partial class RepositorySession : IRepositorySession
             throw new RepositoryException("Invalid history query.");
         var args = new List<string> { "log", q.DateOrder ? "--date-order" : "--topo-order", "--no-show-signature", "--decorate=full",
             "--format=%H%x00%P%x00%s%x00%an%x00%as%x00%D%x00%ae%x00%at%x00%cn%x00%ce%x00%ct", "-z", "-201", $"--skip={q.Offset}" };
+        if (q.Module != null)
+            args.Add("-1");
         if (q.FirstParent)
             args.Add("--first-parent");
         if (q.Simplify)
@@ -211,11 +219,40 @@ public sealed partial class RepositorySession : IRepositorySession
         return new() { Commits = commits, More = fields.Length > 2201 };
     }
 
+    private async Task<Reply> FileHistoryAsync(Query q, CancellationToken ct)
+    {
+        var args = new List<string> { "log", "--no-show-signature", "--date-order", "-10000", "--no-decorate",
+            "--format=%x00%H%x00%P%x00%aN%x00%aE%x00%at%x00%s", "-z", "--follow", "--name-status" };
+        if (q.Right != null)
+            args.Add(Oid(q.Right));
+        args.AddRange(["--", ValidatePath(q.Path)]);
+        var parts = (await Run([..args], ct)).Split('\0');
+        var versions = new List<FileRevision>();
+        for (int i = 0; i + 8 < parts.Length;)
+        {
+            if (parts[i++].Length != 0)
+                throw new RepositoryException("Unexpected Git history record.");
+            var oid = parts[i++];
+            var parent = parts[i++].Split(' ')[0];
+            var author = parts[i++];
+            var email = parts[i++];
+            ulong.TryParse(parts[i++], out var time);
+            var subject = parts[i++];
+            if (parts[i].Length == 0)
+                continue;
+            var status = parts[i++].TrimStart('\n')[..1];
+            var original = status is "R" or "C" ? parts[i++] : null;
+            var path = parts[i++];
+            versions.Add(new(oid, parent, author, email, time, subject, new(path, status, " ", original)));
+        }
+        return new() { Versions = versions };
+    }
+
     private async Task<Reply> TreeAsync(Query q, CancellationToken ct)
     {
         var args = new List<string> { "ls-tree", "-z", Oid(q.Right) };
         if (q.Path != null)
-            args.AddRange(["--", q.Path + "/"]);
+            args.AddRange(["--", q.Action == "entry" ? q.Path : q.Path + "/"]);
         var entries = new List<TreeEntry>();
         foreach (var line in (await Run([..args], ct)).Split('\0', StringSplitOptions.RemoveEmptyEntries))
         {

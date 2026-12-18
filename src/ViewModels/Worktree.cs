@@ -36,6 +36,37 @@ namespace SourceGit.ViewModels
             IsLocked = wt.IsLocked;
         }
 
+        private Worktree(Contracts.WorktreeInfo info, bool isMain, bool isLast)
+        {
+            Backend = new Models.Worktree
+            {
+                FullPath = info.Path,
+                Branch = info.Branch,
+                IsLocked = info.Locked,
+                IsBare = info.Bare,
+                IsDetached = info.Detached,
+                Head = info.Head,
+            };
+            IsMain = isMain;
+            IsCurrent = info.RelativePath == ".";
+            IsLast = isLast;
+            IsLocked = info.Locked;
+            DisplayPath = IsCurrent ? string.Empty : info.RelativePath;
+            Name = isMain ? info.Path[(info.Path.LastIndexOf('/') + 1)..] : GenerateName();
+            Branch = GenerateBranchName();
+        }
+
+        public static List<Worktree> BuildRemote(List<Contracts.WorktreeInfo> worktrees)
+        {
+            var nodes = new List<Worktree>();
+            if (worktrees.Count > 1)
+            {
+                for (int i = 0; i < worktrees.Count; i++)
+                    nodes.Add(new(worktrees[i], i == 0, i == worktrees.Count - 1));
+            }
+            return nodes;
+        }
+
         public static List<Worktree> Build(string repo, List<Models.Worktree> worktrees)
         {
             if (worktrees is not { Count: > 1 })
@@ -72,7 +103,7 @@ namespace SourceGit.ViewModels
                 return Path.GetFileName(Backend.FullPath);
 
             if (Backend.IsDetached)
-                return $"detached HEAD at {Backend.Head.AsSpan(10)}";
+                return $"detached HEAD at {Backend.Head.AsSpan(0, Math.Min(10, Backend.Head.Length))}";
 
             var b = Backend.Branch;
 

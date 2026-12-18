@@ -606,6 +606,10 @@ namespace SourceGit.ViewModels
             return !_isAutoFetching && page.CanCreatePopup();
         }
 
+        // Only dialogs with a typed server operation may run on an SSH tab.
+        public bool CanManageLayout()
+            => IsLocal ? CanCreatePopup() : CanEdit && !Remote.Busy && Remote.OwnerPage?.CanCreatePopup() == true;
+
         public void ShowPopup(Popup popup)
         {
             var page = GetOwnerPage();
@@ -720,8 +724,19 @@ namespace SourceGit.ViewModels
             return log;
         }
 
+        public string SuggestWorktreePath(string name) => IsLocal
+            ? Path.Combine(GetRecommandedWorktreeDir(), name)
+            : $"{GetRecommandedWorktreeDir()}/{name}";
+
         public string GetRecommandedWorktreeDir()
         {
+            if (!IsLocal)
+            {
+                var root = Remote.Root.TrimEnd('/');
+                var parent = root[..Math.Max(0, root.LastIndexOf('/'))];
+                return Worktrees.Exists(w => w.IsCurrent && !w.IsMain) ? parent : root + "-worktrees";
+            }
+
             var commonDirFile = Path.Combine(GitDir, "commondir");
             var isWorktree = GitDir.IndexOf("/worktrees/", StringComparison.Ordinal) > 0 && File.Exists(commonDirFile);
             var parentFolder = Path.GetFullPath(Path.Combine(FullPath, ".."));
@@ -1288,6 +1303,9 @@ namespace SourceGit.ViewModels
 
         public bool MayHaveSubmodules()
         {
+            if (!IsLocal)
+                return Submodules.Count > 0;
+
             var modulesFile = Path.Combine(FullPath, ".gitmodules");
             var info = new FileInfo(modulesFile);
             return info.Exists && info.Length > 20;
@@ -1622,7 +1640,13 @@ namespace SourceGit.ViewModels
             if (!IsLocal)
             {
                 if (branch.IsLocal && !branch.IsCurrent)
-                    Remote.RequestAction("switch", branch.Name);
+                {
+                    var linked = _worktrees.Find(w => w.FullPath == branch.WorktreePath);
+                    if (linked != null)
+                        OpenWorktree(linked);
+                    else
+                        Remote.RequestAction("switch", branch.Name);
+                }
                 return;
             }
 
@@ -1748,13 +1772,13 @@ namespace SourceGit.ViewModels
 
         public void AddSubmodule()
         {
-            if (CanCreatePopup())
+            if (CanFetchSubmodules && CanManageLayout())
                 ShowPopup(new AddSubmodule(this));
         }
 
         public void UpdateSubmodules()
         {
-            if (CanCreatePopup())
+            if (CanFetchSubmodules && CanManageLayout())
                 ShowPopup(new UpdateSubmodules(this, null));
         }
 
@@ -1788,6 +1812,13 @@ namespace SourceGit.ViewModels
 
         public void OpenSubmodule(string submodule)
         {
+            if (!IsLocal)
+            {
+                if (Submodules.Exists(m => m.Path == submodule && m.Status != Models.SubmoduleStatus.NotInited))
+                    Remote.OpenRelated(GetDisplayPath(submodule));
+                return;
+            }
+
             var selfPage = GetOwnerPage();
             if (selfPage == null)
                 return;
@@ -1798,13 +1829,13 @@ namespace SourceGit.ViewModels
 
         public void AddWorktree()
         {
-            if (CanCreatePopup())
+            if (CanManageLayout())
                 ShowPopup(new AddWorktree(this));
         }
 
         public async Task PruneWorktreesAsync()
         {
-            if (CanCreatePopup())
+            if (CanManageLayout())
                 await ShowAndStartPopupAsync(new PruneWorktrees(this));
         }
 
@@ -1813,12 +1844,24 @@ namespace SourceGit.ViewModels
             if (worktree.IsCurrent)
                 return;
 
+            if (!IsLocal)
+            {
+                Remote.OpenRelated(worktree.FullPath);
+                return;
+            }
+
             var normalizedPath = worktree.FullPath.Replace('\\', '/').TrimEnd('/');
             App.GetLauncher().OpenRepositoryInTab(normalizedPath, null);
         }
 
         public async Task LockWorktreeAsync(Worktree worktree)
         {
+            if (!IsLocal)
+            {
+                await Remote.WriteAsync(new() { Action = "worktree-lock", Destination = worktree.FullPath });
+                return;
+            }
+
             using var lockWatcher = _watcher?.Lock();
             var log = CreateLog("Lock Worktree");
             var succ = await new Commands.Worktree(FullPath).Use(log).LockAsync(worktree.FullPath);
@@ -1829,6 +1872,12 @@ namespace SourceGit.ViewModels
 
         public async Task UnlockWorktreeAsync(Worktree worktree)
         {
+            if (!IsLocal)
+            {
+                await Remote.WriteAsync(new() { Action = "worktree-unlock", Destination = worktree.FullPath });
+                return;
+            }
+
             using var lockWatcher = _watcher?.Lock();
             var log = CreateLog("Unlock Worktree");
             var succ = await new Commands.Worktree(FullPath).Use(log).UnlockAsync(worktree.FullPath);
@@ -1894,6 +1943,9 @@ namespace SourceGit.ViewModels
 
         private LauncherPage GetOwnerPage()
         {
+            if (!IsLocal)
+                return Remote.OwnerPage;
+
             var launcher = App.GetLauncher();
             if (launcher == null)
                 return null;

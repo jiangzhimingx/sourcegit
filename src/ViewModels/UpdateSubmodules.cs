@@ -89,6 +89,18 @@ namespace SourceGit.ViewModels
             if (targets.Count == 0)
                 return true;
 
+            if (_repo.Remote is { } remote)
+            {
+                return await remote.WriteAsync(new()
+                {
+                    Action = "submodule-update",
+                    Paths = [.. targets],
+                    Initialize = EnableInit,
+                    Recursive = EnableRecursive,
+                    UseRemote = EnableRemote,
+                });
+            }
+
             var log = _repo.CreateLog("Update Submodule");
             using var lockWatcher = _repo.LockWatcher();
             Use(log);

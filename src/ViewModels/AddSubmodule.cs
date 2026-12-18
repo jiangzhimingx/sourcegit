@@ -34,6 +34,8 @@ namespace SourceGit.ViewModels
 
         public static ValidationResult ValidateURL(string url, ValidationContext ctx)
         {
+            if (ctx.ObjectInstance is AddSubmodule { _repo.IsLocal: false })
+                return string.IsNullOrWhiteSpace(url) ? new ValidationResult("Invalid repository URL format") : ValidationResult.Success;
             if (!Models.Remote.IsValidURL(url))
                 return new ValidationResult("Invalid repository URL format");
 
@@ -42,12 +44,6 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
-            using var lockWatcher = _repo.LockWatcher();
-            ProgressDescription = "Adding submodule...";
-
-            var log = _repo.CreateLog("Add Submodule");
-            Use(log);
-
             var relativePath = _relativePath;
             if (string.IsNullOrEmpty(relativePath))
             {
@@ -59,6 +55,14 @@ namespace SourceGit.ViewModels
                     relativePath = Path.GetFileName(_url);
             }
 
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new() { Action = "submodule-add", Path = relativePath, Url = Url, Recursive = Recursive });
+
+            using var lockWatcher = _repo.LockWatcher();
+            ProgressDescription = "Adding submodule...";
+
+            var log = _repo.CreateLog("Add Submodule");
+            Use(log);
             var succ = await new Commands.Submodule(_repo.FullPath)
                 .Use(log)
                 .AddAsync(_url, relativePath, Recursive);

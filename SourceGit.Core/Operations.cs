@@ -4,7 +4,7 @@ namespace SourceGit.Core;
 
 public sealed partial class RepositorySession
 {
-    private sealed record Command(string[] Args, string Input = null);
+    private sealed record Command(string[] Args, string Input = null, string[] FollowUp = null);
     private sealed record Plan(Query Request, string Ticket, string Snapshot, Command Command, DateTime Expires);
     private Plan _pending;
 
@@ -83,6 +83,8 @@ public sealed partial class RepositorySession
             try
             {
                 await _git.RunAsync(plan.Command.Args, ct, plan.Command.Input, write: true);
+                if (plan.Command.FollowUp != null)
+                    await _git.RunAsync(plan.Command.FollowUp, ct, write: true);
             }
             catch (RepositoryException)
             {
@@ -129,7 +131,17 @@ public sealed partial class RepositorySession
                     throw Stale();
                 if (change.IsUnmerged && (unstage || q.Hunk != null))
                     throw Invalid();
-                CheckScope(change.Path, info.Changes);
+                var module = info.Submodules.Find(x => x.Path == path);
+                if (module == null)
+                    CheckScope(change.Path, info.Changes);
+                else
+                {
+                    // Only a tracked gitlink can be staged as a directory. Never
+                    // descend into an unregistered nested repo or stage its files.
+                    if (q.Hunk != null || (!unstage && module.Status == "uninitialized"))
+                        throw Invalid();
+                    fingerprints.Add(module.Oid);
+                }
                 if (change.OriginalPath != null)
                     CheckScope(change.OriginalPath, info.Changes);
 
@@ -174,7 +186,26 @@ public sealed partial class RepositorySession
             if (q.Expected != null && q.Expected != info.Fingerprint)
                 throw Stale();
             proof += Hash(await Run(["for-each-ref", "--format=%(refname) %(objectname)"], ct));
-            if (action is "commit" or "amend")
+            if (action?.StartsWith("worktree-", StringComparison.Ordinal) == true ||
+                action?.StartsWith("submodule-", StringComparison.Ordinal) == true)
+                return await PrepareLayoutAsync(q, info, proof, ct);
+
+            if (action == "restore-revision")
+            {
+                var path = ValidatePath(q.Path);
+                var revision = Oid(q.Right);
+                var entry = (await TreeAsync(q with { Action = "entry" }, ct)).Entries.SingleOrDefault();
+                if (entry == null || entry.Path != path || entry.Type is not ("blob" or "commit"))
+                    throw Invalid();
+                if (entry.Type != "commit" || !info.Submodules.Any(x => x.Path == path))
+                    CheckScope(path, info.Changes);
+                if (info.Changes.Any(x => x.Path == path && x.Worktree == "?"))
+                    throw Invalid();
+                proof += Hash(await Run(["diff", "--binary", "--no-ext-diff", "--no-textconv", "--", path], ct));
+                command = new(["checkout", "--no-recurse-submodules", "--no-overlay", revision, "--", path]);
+                description += $"\n{revision}\n{path}\nReplace this file in the working tree and index.";
+            }
+            else if (action is "commit" or "amend")
             {
                 if (string.IsNullOrWhiteSpace(q.Message))
                     throw new RepositoryException("Enter a commit message.");

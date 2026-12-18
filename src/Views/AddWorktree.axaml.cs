@@ -15,6 +15,13 @@ namespace SourceGit.Views
 
         private async void SelectLocation(object _, RoutedEventArgs e)
         {
+            if (TxtLocation.Remote != null)
+            {
+                TxtLocation.ShowFolders();
+                e.Handled = true;
+                return;
+            }
+
             var toplevel = TopLevel.GetTopLevel(this);
             if (toplevel == null)
                 return;

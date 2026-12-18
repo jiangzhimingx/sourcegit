@@ -29,7 +29,7 @@ public partial class WireJson : JsonSerializerContext { }
 
 public sealed class Wire(Stream input, Stream output)
 {
-    public const int Version = 3;
+    public const int Version = 4;
     public const int MaxFrame = 4 * 1024 * 1024;
     public const int MaxReply = 64 * 1024 * 1024;
     private const int PartSize = 1024 * 1024;

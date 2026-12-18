@@ -12,6 +12,8 @@ namespace SourceGit.ViewModels
             get => _remoteBranch;
         }
 
+        public RemoteRepository Remote => _repo.Remote;
+
         [CustomValidation(typeof(CheckoutRemoteBranchAsWorktree), nameof(ValidateWorktreePath))]
         public string WorktreePath
         {
@@ -36,7 +38,7 @@ namespace SourceGit.ViewModels
         {
             _repo = repo;
             _remoteBranch = remoteBranch;
-            _worktreePath = Path.Combine(repo.GetRecommandedWorktreeDir(), remoteBranch.Name.Replace('/', '-').Replace('\\', '-'));
+            _worktreePath = repo.SuggestWorktreePath(remoteBranch.Name.Replace('/', '-').Replace('\\', '-'));
             _branchName = remoteBranch.Name;
             _tracking = true;
         }
@@ -48,6 +50,9 @@ namespace SourceGit.ViewModels
 
             if (string.IsNullOrEmpty(path))
                 return new ValidationResult("Worktree path is required!");
+
+            if (!creator._repo.IsLocal)
+                return ValidationResult.Success;
 
             var fullPath = Path.IsPathRooted(path) ? path : Path.Combine(creator._repo.FullPath, path);
             var info = new DirectoryInfo(fullPath);
@@ -85,6 +90,9 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new() { Action = "worktree-add", Destination = WorktreePath, SourceRef = RemoteBranch.FullName, Target = BranchName, Track = Tracking });
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = $"Checkout branch '{_remoteBranch.FriendlyName}' as worktree ...";
 

@@ -820,7 +820,7 @@
   <x:String x:Key="Text.RemoteSSH.Browse" xml:space="preserve">Browse</x:String>
   <x:String x:Key="Text.RemoteSSH.Home" xml:space="preserve">Home</x:String>
   <x:String x:Key="Text.RemoteSSH.Up" xml:space="preserve">Parent directory</x:String>
-  <x:String x:Key="Text.RemoteSSH.FolderHint" xml:space="preserve">Double-click to browse. Select a folder or enter a path to open a repository.</x:String>
+  <x:String x:Key="Text.RemoteSSH.FolderHint" xml:space="preserve">Double-click to browse. Press Tab to complete a path or select a folder to open.</x:String>
   <x:String x:Key="Text.RemoteSSH.CurrentRepo" xml:space="preserve">Current folder is a Git repository</x:String>
   <x:String x:Key="Text.RemoteSSH.InvalidPath" xml:space="preserve">Enter an absolute path on the server.</x:String>
   <x:String x:Key="Text.RemoteSSH.Log" xml:space="preserve">Copy diagnostic log</x:String>
@@ -840,7 +840,7 @@
   <x:String x:Key="Text.RemoteSSH.KeychainReadFailed" xml:space="preserve">Cannot read the saved password. Unlock the system keychain or enter the password again.</x:String>
   <x:String x:Key="Text.RemoteSSH.More" xml:space="preserve">Load more</x:String>
   <x:String x:Key="Text.RemoteSSH.Name" xml:space="preserve">New branch or tag name</x:String>
-  <x:String x:Key="Text.RemoteSSH.Network" xml:space="preserve">Allow fetch, pull and push using credentials on the server</x:String>
+  <x:String x:Key="Text.RemoteSSH.Network" xml:space="preserve">Allow fetch, pull, push and submodule downloads using server credentials</x:String>
   <x:String x:Key="Text.RemoteSSH.New" xml:space="preserve">New</x:String>
   <x:String x:Key="Text.RemoteSSH.NoKeychain" xml:space="preserve">No system keychain is available. On Linux, install secret-tool and enable Secret Service.</x:String>
   <x:String x:Key="Text.RemoteSSH.Open" xml:space="preserve">Connect to an SSH server</x:String>

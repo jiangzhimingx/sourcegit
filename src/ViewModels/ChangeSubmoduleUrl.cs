@@ -28,6 +28,8 @@ namespace SourceGit.ViewModels
 
         public static ValidationResult ValidateUrl(string url, ValidationContext ctx)
         {
+            if (ctx.ObjectInstance is ChangeSubmoduleUrl { _repo.IsLocal: false })
+                return string.IsNullOrWhiteSpace(url) ? new ValidationResult("Invalid repository URL format") : ValidationResult.Success;
             if (!Models.Remote.IsValidURL(url))
                 return new ValidationResult("Invalid repository URL format");
 
@@ -38,6 +40,8 @@ namespace SourceGit.ViewModels
         {
             if (_url.Equals(Submodule.URL, StringComparison.Ordinal))
                 return true;
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new() { Action = "submodule-url", Path = Submodule.Path, Url = Url });
 
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = "Change submodule's url...";

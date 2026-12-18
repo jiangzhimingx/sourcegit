@@ -18,6 +18,9 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new() { Action = "submodule-remove", Path = Submodule, Force = true });
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = "Deleting submodule ...";
 

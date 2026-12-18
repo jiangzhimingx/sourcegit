@@ -167,6 +167,7 @@ namespace SourceGit.Views
 
                 var switchTo = new MenuItem();
                 switchTo.Header = App.Text("Worktree.Open");
+                switchTo.IsEnabled = !worktree.IsCurrent && !worktree.Backend.IsBare;
                 switchTo.Icon = this.CreateMenuIcon("Icons.Folder.Open");
                 switchTo.Click += (_, ev) =>
                 {
@@ -180,6 +181,7 @@ namespace SourceGit.Views
                 {
                     var unlock = new MenuItem();
                     unlock.Header = App.Text("Worktree.Unlock");
+                    unlock.IsEnabled = repo.CanEdit;
                     unlock.Icon = this.CreateMenuIcon("Icons.Unlock");
                     unlock.Click += async (_, ev) =>
                     {
@@ -193,7 +195,7 @@ namespace SourceGit.Views
                     var loc = new MenuItem();
                     loc.Header = App.Text("Worktree.Lock");
                     loc.Icon = this.CreateMenuIcon("Icons.Lock");
-                    loc.IsEnabled = !worktree.IsMain;
+                    loc.IsEnabled = repo.CanEdit && !worktree.IsMain;
                     loc.Click += async (_, ev) =>
                     {
                         await repo.LockWorktreeAsync(worktree);
@@ -205,10 +207,10 @@ namespace SourceGit.Views
                 var remove = new MenuItem();
                 remove.Header = App.Text("Worktree.Remove");
                 remove.Icon = this.CreateMenuIcon("Icons.Clear");
-                remove.IsEnabled = !worktree.IsCurrent && !worktree.IsMain;
+                remove.IsEnabled = repo.CanEdit && !worktree.IsCurrent && !worktree.IsMain && !worktree.IsLocked;
                 remove.Click += (_, ev) =>
                 {
-                    if (repo.CanCreatePopup())
+                    if (repo.CanManageLayout())
                         repo.ShowPopup(new ViewModels.RemoveWorktree(repo, worktree));
                     ev.Handled = true;
                 };

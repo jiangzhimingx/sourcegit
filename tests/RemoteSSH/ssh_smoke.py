@@ -66,6 +66,13 @@ ForceCommand export HOME={base}; exec /bin/sh -c "$SSH_ORIGINAL_COMMAND"
     git("symbolic-ref", "HEAD", "refs/heads/main")
     git("config", "user.name", "Test")
     git("config", "user.email", "test@example.invalid")
+    if len(sys.argv) > 2:
+        source = base / "source"
+        git("init", "-q", str(source))
+        (source / "library").write_text("v1\n")
+        git("-C", str(source), "add", ".")
+        git("-C", str(source), "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "module v1")
+        git("-c", "protocol.file.allow=always", "submodule", "add", "-q", "--name", "library", str(source), "deps/module 中文")
     for text in ("old", "middle", "new"):
         (repo / "file").write_text(text + "\n")
         git("add", ".")
@@ -95,6 +102,11 @@ ForceCommand export HOME={base}; exec /bin/sh -c "$SSH_ORIGINAL_COMMAND"
             git("stash", "push", "-q", "-m", "sample")
             git("stash", "apply", "-q")
             git("init", "-q", "nested")
+            (repo / "deps/module 中文/library").write_text("v2\n")
+            git("-C", "deps/module 中文", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                "commit", "-qam", "module v2")
+            git("worktree", "add", "-q", str(base / "linked 测试"), "feature")
+            git("worktree", "lock", str(base / "linked 测试"))
             home = dict(env, HOME=folder, XDG_CONFIG_HOME=folder, XDG_CACHE_HOME=folder)
             subprocess.check_call(["dotnet", "tests/RemoteSSH.Desktop/bin/Debug/net10.0/Smoke.Desktop.dll",
                                    "test-sourcegit", repo, *sys.argv[2:]], env=home)

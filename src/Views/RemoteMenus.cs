@@ -52,8 +52,22 @@ namespace SourceGit.Views
         {
             var menu = new ContextMenu();
             var remote = repo.Remote;
-            if (checkout)
-                Add(menu, App.Text("BranchCM.Checkout", name), () => remote.RequestAction("switch", name), remote.CanWrite);
+            var branch = repo.Branches.Find(x => x.FullName == fullName);
+            if (checkout && branch != null)
+            {
+                var attached = !string.IsNullOrEmpty(branch.WorktreePath);
+                Add(menu, App.Text(attached ? "BranchCM.SwitchToWorktree" : "BranchCM.Checkout", name),
+                    () => _ = repo.CheckoutBranchAsync(branch), attached || remote.CanWrite);
+            }
+            if (branch != null && !branch.IsCurrent && string.IsNullOrEmpty(branch.WorktreePath))
+            {
+                Add(menu, App.Text("BranchCM.CheckoutAsWorktree", name), () =>
+                {
+                    if (repo.CanManageLayout())
+                        repo.ShowPopup(branch.IsLocal ? new ViewModels.CheckoutAsWorktree(repo, branch) :
+                            new ViewModels.CheckoutRemoteBranchAsWorktree(repo, branch));
+                }, remote.CanWrite);
+            }
             if (repo.CurrentBranch is { } current && current.Head != sha)
             {
                 Add(menu, App.Text("BranchCM.Merge", name, current.Name), () => remote.RequestAction("merge", fullName), remote.CanWrite);
@@ -79,7 +93,7 @@ namespace SourceGit.Views
             menu.Open(owner);
         }
 
-        internal static void Files(Control owner, List<Models.Change> changes, ViewModels.RemoteRepository remote = null, bool staged = false)
+        internal static void Files(Control owner, List<Models.Change> changes, ViewModels.RemoteRepository remote = null, bool staged = false, ViewModels.Repository history = null, string revision = null)
         {
             var menu = new ContextMenu();
             if (remote != null)
@@ -90,6 +104,14 @@ namespace SourceGit.Views
                 if (changes.Count == 1 && changes[0].WorkTree != Models.ChangeState.Untracked &&
                     changes[0].Index != Models.ChangeState.Added && remote.Workspace.WorkingCopy.DetailContext is ViewModels.DiffContext diff)
                     Add(menu, App.Text("Blame"), () => diff.LoadRemote(true));
+            }
+            history ??= remote?.Workspace;
+            if (history != null && changes.Count == 1 && changes[0].WorkTree != Models.ChangeState.Untracked)
+            {
+                var path = changes[0].Path;
+                Add(menu, App.Text("Submodule.Histories"), () => owner.ShowWindow(new ViewModels.FileHistories(history, path, revision)));
+                if (history.Submodules.Exists(m => m.Path == path && m.Status != Models.SubmoduleStatus.NotInited))
+                    Add(menu, App.Text("Submodule.Open"), () => history.OpenSubmodule(path));
             }
             Add(menu, App.Text("CopyPath"), () => _ = owner.CopyTextAsync(string.Join('\n', changes.Select(c => c.Path))));
             menu.Open(owner);

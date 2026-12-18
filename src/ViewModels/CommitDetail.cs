@@ -446,7 +446,16 @@ namespace SourceGit.ViewModels
             {
                 var commit = _commit;
                 ViewRevisionFileContent = null;
-                if (obj.Type == Models.ObjectType.Blob)
+                if (obj.Type == Models.ObjectType.Commit)
+                {
+                    await remote.ReadAsync(async () =>
+                    {
+                        var revision = await remote.GetModuleRevisionAsync(obj.Path, obj.SHA);
+                        if (_commit == commit && ViewRevisionFilePath == obj.Path)
+                            ViewRevisionFileContent = revision;
+                    });
+                }
+                else if (obj.Type == Models.ObjectType.Blob)
                 {
                     await remote.ReadAsync(async () =>
                     {

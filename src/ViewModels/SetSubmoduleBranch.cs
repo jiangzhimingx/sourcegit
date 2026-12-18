@@ -29,6 +29,8 @@ namespace SourceGit.ViewModels
 
             if (_changeTo.Equals(Submodule.Branch, StringComparison.Ordinal))
                 return true;
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new() { Action = "submodule-branch", Path = Submodule.Path, Target = ChangeTo });
 
             using var lockWatcher = _repo.LockWatcher();
             var log = _repo.CreateLog("Set Submodule's Branch");

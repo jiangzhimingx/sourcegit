@@ -140,6 +140,17 @@ Dispatcher.UIThread.Post(async () =>
         await ConnectHostAsync();
         await UntilAsync(() => vm.Folders.Any(f => f.IsRepository && f.Name == Path.GetFileName(args[1])));
         Capture("folders");
+        var pathBox = window.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "RemotePath");
+        pathBox.Focus();
+        pathBox.Text = Path.Combine(Path.GetDirectoryName(args[1]), "remote rep");
+        pathBox.CaretIndex = pathBox.Text.Length;
+        await Task.Delay(400);
+        Capture("complete");
+        window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+        await UntilAsync(() => vm.Root == args[1] + "/");
+        if (vm.Connected || vm.Folders.Count == 0)
+            throw new Exception("Tab should complete without opening a repository.");
         vm.SelectedFolder = vm.Folders.Single(f => f.Name == Path.GetFileName(args[1]));
         vm.EnterFolder();
         await UntilAsync(() => !vm.Busy && vm.Root == args[1] && vm.Folders.Any(f => f.Name == "nested"));
@@ -159,8 +170,61 @@ Dispatcher.UIThread.Post(async () =>
             repo.Tags.Single().SHA != history.Commits[^1].SHA || repo.StashesCount != 1)
             throw new Exception("Missing remote branches, tags or stashes.");
 
+        if (repo.Submodules.Single() is not { Path: "deps/module 中文", Status: Models.SubmoduleStatus.RevisionChanged } ||
+            repo.Worktrees.Count != 2 || !repo.Worktrees[0].IsCurrent || !repo.Worktrees[1].IsLocked ||
+            repo.Branches.Single(b => b.Name == "feature").WorktreePath != repo.Worktrees[1].FullPath)
+            throw new Exception($"Incorrect remote layout. Module={repo.Submodules.Single().Status}, worktrees={repo.Worktrees.Count}, locked={repo.Worktrees.LastOrDefault()?.IsLocked}.");
+        repo.IsSubmoduleGroupExpanded = repo.IsWorktreeGroupExpanded = true;
+        repo.ShowSubmodulesAsTree = false;
+        await Task.Delay(200);
+        Capture("layout");
+        var parent = sshLauncher.ActivePage;
+        repo.OpenSubmodule(repo.Submodules[0].Path);
+        var child = (RemoteRepository)sshLauncher.ActivePage.Data;
+        await UntilAsync(() => !child.Busy && child.Connected);
+        if (child.Root != Path.Combine(args[1], repo.Submodules[0].Path) || child.Servers.Count != 1 || child.CanWrite)
+            throw new Exception("Submodule didn't open on the same SSH server with independent permissions.");
+        sshLauncher.CloseTab(sshLauncher.ActivePage);
+        sshLauncher.ActivePage = parent;
+        await repo.CheckoutBranchAsync(repo.Branches.Single(b => b.Name == "feature"));
+        var linked = (RemoteRepository)sshLauncher.ActivePage.Data;
+        await UntilAsync(() => !linked.Busy && linked.Connected);
+        if (!linked.Workspace.Worktrees[1].IsCurrent || linked.Workspace.CurrentBranch.Name != "feature")
+            throw new Exception("Expected the branch's existing linked checkout.");
+        linked.Workspace.OpenWorktree(linked.Workspace.Worktrees[0]);
+        if (sshLauncher.ActivePage != parent || sshLauncher.Pages.Count != 2)
+            throw new Exception("Expected the existing main tab to be selected.");
+        sshLauncher.CloseTab(sshLauncher.Pages.Single(p => p.Data == linked));
+        repo.AddWorktree();
+        if (parent.Popup is not AddWorktree add || !add.WorktreePath.StartsWith(args[1] + "-worktrees/"))
+            throw new Exception("Remote worktree popup used a desktop path.");
+        parent.Popup = null;
         repo.SelectedViewIndex = 1;
         await UntilAsync(() => Visible<Views.WorkingCopy>() && Visible<Views.RepositoryToolbar>());
+        working.SelectedUnstaged = new(new[] { working.Unstaged.Single(x => x.Path == "deps/module 中文") });
+        await UntilAsync(() => Patch()?.Content is Models.SubmoduleDiff { CanOpenDetails: true });
+        var moduleDiff = (Models.SubmoduleDiff)Patch().Content;
+        if (moduleDiff.New.Commit.Subject != "module v2" || moduleDiff.Old.Commit.Subject != "module v1")
+            throw new Exception("Remote gitlink lookup did not resolve both revisions.");
+        var moduleCompare = new SubmoduleRevisionCompare(moduleDiff);
+        await UntilAsync(() => HasChange(moduleCompare.DiffContext, "v2", "v1"));
+        Capture("module-diff");
+        var moduleHistory = new FileHistories(repo, "deps/module 中文");
+        await UntilAsync(() => !moduleHistory.IsLoading);
+        moduleHistory.SelectedRevisions = [moduleHistory.Revisions.Single()];
+        var initialModule = (FileHistoriesSingleRevision)moduleHistory.ViewContent;
+        initialModule.IsDiffMode = false;
+        await UntilAsync(() => initialModule.ViewContent is FileHistoriesRevisionFile
+        {
+            Content: Models.RevisionSubmodule { Commit.Subject: "module v1" }
+        });
+        var fileHistory = new FileHistories(repo, "file");
+        await UntilAsync(() => !fileHistory.IsLoading);
+        fileHistory.SelectedRevisions = [fileHistory.Revisions[^1], fileHistory.Revisions[0]];
+        var range = (FileHistoriesCompareRevisions)fileHistory.ViewContent;
+        await UntilAsync(() => HasChange(range.ViewContent, "new", "old"));
+        range.Swap();
+        await UntilAsync(() => HasChange(range.ViewContent, "old", "new"));
         working.SelectedUnstaged = new(new[] { working.Unstaged.Single(x => x.Path == "file") });
         await UntilAsync(() => Patch()?.CanStageRemote == true && Visible<Views.DiffView>());
         Capture("working");
@@ -302,11 +366,18 @@ Dispatcher.UIThread.Post(async () =>
         if (!local.IsLocal || local.CurrentBranch.Head != repo.CurrentBranch.Head ||
             !local.Histories.Commits.Select(c => c.SHA).SequenceEqual(history.Commits.Select(c => c.SHA)))
             throw new Exception("Local and remote graphs diverged for the same repository.");
+        await UntilAsync(() => local.Submodules.Count > 0 && local.Worktrees.Count > 0);
+        if (local.Submodules.Single().Path != repo.Submodules.Single().Path || local.Submodules[0].SHA != repo.Submodules[0].SHA ||
+            local.Submodules[0].Status != repo.Submodules[0].Status ||
+            !local.Worktrees.Select(x => (x.FullPath, x.Branch, x.IsCurrent, x.IsLocked))
+                .SequenceEqual(repo.Worktrees.Select(x => (x.FullPath, x.Branch, x.IsCurrent, x.IsLocked))))
+            throw new Exception("SSH and local linked checkouts or gitlinks diverged.");
         local.Histories.SelectedCommits = [local.Histories.Commits[0], local.Histories.Commits[^1]];
         await UntilAsync(() => local.Histories.DetailContext is RevisionCompare cmp && HasChange(cmp.DiffContext, "new", "old"));
         Capture("local-compare");
         local.SelectedViewIndex = 1;
         await UntilAsync(() => Visible<Views.WorkingCopy>() && local.WorkingCopy.Unstaged.Any(c => c.Path == "file"));
+        await Task.Delay(150);
         local.WorkingCopy.SelectedUnstaged = new(new[] { local.WorkingCopy.Unstaged.Single(x => x.Path == "file") });
         await UntilAsync(() => local.WorkingCopy.DetailContext is DiffContext { Content: TextDiffContext });
         Capture("local-working");
@@ -315,6 +386,7 @@ Dispatcher.UIThread.Post(async () =>
         if (launcher.ActiveWorkspace.Repositories.Count != 2 || launcher.Pages.Count != 3)
             throw new Exception("SSH tab corrupted the local workspace order.");
         launcher.CloseAll();
+        Console.WriteLine("SSH path completion, linked worktrees, submodules, file history and local parity passed.");
         Console.WriteLine("Shared local and remote workspace, hunk, graph, comparison, files, search, stashes and read-only reconnect passed.");
         code = 0;
     }

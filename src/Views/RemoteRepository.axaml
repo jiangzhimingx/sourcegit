@@ -123,7 +123,7 @@
                   IsEnabled="{Binding Parent, Converter={x:Static ObjectConverters.IsNotNull}}" Command="{Binding Up}">
             <Path Width="14" Height="14" Data="{StaticResource Icons.Up}"/>
           </Button>
-          <TextBox Grid.Column="2" Height="30" Text="{Binding Root, Mode=TwoWay}" Watermark="{DynamicResource Text.RemoteSSH.Root}"
+          <v:RemotePathBox x:Name="RemotePath" Remote="{Binding}" Grid.Column="2" Height="30" Text="{Binding Root, Mode=TwoWay}" Watermark="{DynamicResource Text.RemoteSSH.Root}"
                    KeyDown="OnPathKeyDown"/>
           <Button Grid.Column="3" Classes="flat" Padding="10,4" Content="{DynamicResource Text.RemoteSSH.Browse}" Command="{Binding Browse}"/>
         </Grid>

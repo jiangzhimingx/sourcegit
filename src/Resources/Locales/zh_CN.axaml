@@ -824,7 +824,7 @@
   <x:String x:Key="Text.RemoteSSH.Browse" xml:space="preserve">浏览</x:String>
   <x:String x:Key="Text.RemoteSSH.Home" xml:space="preserve">主目录</x:String>
   <x:String x:Key="Text.RemoteSSH.Up" xml:space="preserve">上级目录</x:String>
-  <x:String x:Key="Text.RemoteSSH.FolderHint" xml:space="preserve">双击进入目录。选中目录或输入绝对路径后，点击“打开仓库”。</x:String>
+  <x:String x:Key="Text.RemoteSSH.FolderHint" xml:space="preserve">双击进入目录，输入路径时按 Tab 补全。选中目录后点击“打开仓库”。</x:String>
   <x:String x:Key="Text.RemoteSSH.CurrentRepo" xml:space="preserve">当前目录是 Git 仓库</x:String>
   <x:String x:Key="Text.RemoteSSH.InvalidPath" xml:space="preserve">请输入服务器上的绝对路径。</x:String>
   <x:String x:Key="Text.RemoteSSH.Log" xml:space="preserve">复制诊断日志</x:String>
@@ -844,7 +844,7 @@
   <x:String x:Key="Text.RemoteSSH.KeychainReadFailed" xml:space="preserve">无法读取已保存的密码。请解锁系统钥匙串或重新输入密码。</x:String>
   <x:String x:Key="Text.RemoteSSH.More" xml:space="preserve">加载更多</x:String>
   <x:String x:Key="Text.RemoteSSH.Name" xml:space="preserve">新分支或标签的名称</x:String>
-  <x:String x:Key="Text.RemoteSSH.Network" xml:space="preserve">允许使用服务器上的凭据执行 fetch、pull 和 push</x:String>
+  <x:String x:Key="Text.RemoteSSH.Network" xml:space="preserve">允许使用服务器凭据推拉代码、添加或更新子模块</x:String>
   <x:String x:Key="Text.RemoteSSH.New" xml:space="preserve">新建</x:String>
   <x:String x:Key="Text.RemoteSSH.NoKeychain" xml:space="preserve">系统钥匙串不可用。Linux 需安装 secret-tool 并启用 Secret Service。</x:String>
   <x:String x:Key="Text.RemoteSSH.Open" xml:space="preserve">连接 SSH 服务器</x:String>

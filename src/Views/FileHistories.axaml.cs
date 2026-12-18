@@ -85,8 +85,8 @@ namespace SourceGit.Views
         {
             if (sender is Button { DataContext: ViewModels.FileHistoriesSingleRevision single })
             {
-                await single.ResetToSelectedRevisionAsync();
-                await new Alert().ShowAsync(this, "Reset to selected revision successfully.", false);
+                if (await single.ResetToSelectedRevisionAsync())
+                    await new Alert().ShowAsync(this, "Reset to selected revision successfully.", false);
             }
 
             e.Handled = true;
@@ -126,14 +126,19 @@ namespace SourceGit.Views
                 ToolTip.SetTip(border, null);
         }
 
-        private void OnCommitSubjectPointerMoved(object sender, PointerEventArgs e)
+        private async void OnCommitSubjectPointerMoved(object sender, PointerEventArgs e)
         {
             if (sender is Border { DataContext: Models.FileVersion ver } border &&
                 DataContext is ViewModels.FileHistories vm)
             {
                 var tooltip = ToolTip.GetTip(border);
                 if (tooltip == null)
-                    ToolTip.SetTip(border, vm.GetCommitFullMessage(ver));
+                {
+                    ToolTip.SetTip(border, ver.Subject);
+                    var message = await vm.GetCommitFullMessageAsync(ver);
+                    if (border.DataContext == ver)
+                        ToolTip.SetTip(border, message);
+                }
             }
         }
 

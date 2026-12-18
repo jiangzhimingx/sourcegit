@@ -497,7 +497,7 @@
                             Classes="icon_button"
                             Width="14"
                             Margin="8,0"
-                            IsEnabled="{Binding IsLocal}" Command="{Binding UpdateSubmodules}"
+                            IsEnabled="{Binding CanFetchSubmodules}" Command="{Binding UpdateSubmodules}"
                             IsVisible="{Binding Submodules, Converter={x:Static c:ListConverters.IsNotNullOrEmpty}}"
                             ToolTip.Tip="{DynamicResource Text.Repository.Submodules.Update}">
                       <Path Width="12" Height="12" Data="{StaticResource Icons.Loading}"/>
@@ -506,7 +506,7 @@
                             Classes="icon_button"
                             Width="14"
                             Margin="0,0,8,0"
-                            IsEnabled="{Binding IsLocal}" Command="{Binding AddSubmodule}"
+                            IsEnabled="{Binding CanFetchSubmodules}" Command="{Binding AddSubmodule}"
                             ToolTip.Tip="{DynamicResource Text.Repository.Submodules.Add}">
                       <Path Width="12" Height="12" Data="{StaticResource Icons.Submodule.Add}"/>
                     </Button>
@@ -534,7 +534,7 @@
                             Classes="icon_button"
                             Width="14"
                             Margin="8,0"
-                            IsEnabled="{Binding IsLocal}" Click="OnPruneWorktrees"
+                            IsEnabled="{Binding CanEdit}" Click="OnPruneWorktrees"
                             IsVisible="{Binding Worktrees, Converter={x:Static c:ListConverters.IsNotNullOrEmpty}}"
                             ToolTip.Tip="{DynamicResource Text.Repository.Worktrees.Prune}">
                       <Path Width="12" Height="12" Data="{StaticResource Icons.Loading}"/>
@@ -543,7 +543,7 @@
                             Classes="icon_button"
                             Width="14"
                             Margin="0,0,9,0"
-                            IsEnabled="{Binding IsLocal}" Command="{Binding AddWorktree}"
+                            IsEnabled="{Binding CanEdit}" Command="{Binding AddWorktree}"
                             ToolTip.Tip="{DynamicResource Text.Repository.Worktrees.Add}"
                             ToolTip.Placement="Right">
                       <Path Width="11" Height="11" Data="{StaticResource Icons.Worktree.Add}"/>
