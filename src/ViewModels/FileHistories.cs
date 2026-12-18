@@ -76,7 +76,7 @@ namespace SourceGit.ViewModels
 
         public async Task OpenWithDefaultEditorAsync()
         {
-            if (_viewContent is not FileHistoriesRevisionFile { CanOpenWithDefaultEditor: true })
+            if (_ssh != null || _viewContent is not FileHistoriesRevisionFile { CanOpenWithDefaultEditor: true })
                 return;
 
             var fullPath = Native.OS.GetAbsPath(_repo, _file);
@@ -116,7 +116,7 @@ namespace SourceGit.ViewModels
                         if (entry.Type == "commit")
                             content = await remote.GetModuleRevisionAsync(file, entry.Oid);
                         else if (entry.Type == "blob")
-                            content = new Models.RevisionTextFile { FileName = file, Content = (await remote.CallAsync("history.blob", query)).Text };
+                            content = await RemoteMedia.RevisionAsync(remote, file, revision.SHA);
                     }
                     if (_revision == revision && !_viewMode.IsDiff)
                         ViewContent = new FileHistoriesRevisionFile(file, content);
@@ -244,25 +244,23 @@ namespace SourceGit.ViewModels
             if (_ssh == null)
                 return new(_repo, new(_startPoint, _endPoint), _viewContent);
             return _ssh.Remote.Workspace == _ssh
-                ? new DiffContext(_ssh.Remote, _endPoint.Change, _startPoint.SHA, _endPoint.SHA)
+                ? new DiffContext(_ssh.Remote, CompareChange(), _startPoint.SHA, _endPoint.SHA)
                 : null;
+        }
+
+        private Models.Change CompareChange()
+        {
+            return new Models.Change
+            {
+                Path = _endPoint.Path,
+                OriginalPath = _startPoint.Path != _endPoint.Path ? _startPoint.Path : "",
+            };
         }
 
         public async Task<bool> SaveAsPatch(string saveTo)
         {
             if (_ssh != null)
-            {
-                if (_ssh.Remote.Workspace != _ssh)
-                    return false;
-                var reply = await _ssh.Remote.CallAsync("diff.open", new Contracts.Query
-                {
-                    Left = _startPoint.SHA,
-                    Right = _endPoint.SHA,
-                    Path = _endPoint.Path,
-                });
-                await File.WriteAllTextAsync(saveTo, reply.Text);
-                return true;
-            }
+                return await RemoteMedia.SavePatchAsync(_ssh, [CompareChange()], _startPoint.SHA, _endPoint.SHA, saveTo);
             return await Commands.SaveChangesAsPatch
                 .ProcessRevisionCompareChangesAsync(_repo, _changes, _startPoint.SHA, _endPoint.SHA, saveTo)
                 .ConfigureAwait(false);
@@ -278,6 +276,8 @@ namespace SourceGit.ViewModels
 
     public class FileHistories : ObservableObject
     {
+        internal Repository Workspace => _ssh;
+
         public string Title
         {
             get;
@@ -320,7 +320,13 @@ namespace SourceGit.ViewModels
             {
                 try
                 {
-                    var result = await ssh.Remote.CallAsync("history.file", new Contracts.Query { Path = file, Right = commit });
+                    if (ssh.Remote.Workspace != ssh)
+                        return;
+                    var result = await ssh.Remote.CallAsync("history.file", new Contracts.Query
+                    {
+                        Path = file,
+                        Right = string.IsNullOrEmpty(commit) ? null : commit,
+                    });
                     Revisions = result.Versions.ConvertAll(v => new Models.FileVersion
                     {
                         SHA = v.Oid,

@@ -4,7 +4,8 @@ namespace SourceGit.Core;
 
 public sealed partial class RepositorySession
 {
-    private sealed record Command(string[] Args, string Input = null, string[] FollowUp = null);
+    private sealed record Command(string[] Args, string Input = null, string[] FollowUp = null,
+        Func<CancellationToken, Task> Execute = null);
     private sealed record Plan(Query Request, string Ticket, string Snapshot, Command Command, DateTime Expires);
     private Plan _pending;
 
@@ -80,20 +81,36 @@ public sealed partial class RepositorySession
 
             // Never replay a write after lost output. A running record without a final state needs reconciliation.
             Record(file, "running");
+            string output = null;
             try
             {
-                await _git.RunAsync(plan.Command.Args, ct, plan.Command.Input, write: true);
-                if (plan.Command.FollowUp != null)
-                    await _git.RunAsync(plan.Command.FollowUp, ct, write: true);
+                if (plan.Command.Execute != null)
+                    await plan.Command.Execute(ct);
+                else
+                {
+                    output = await _git.RunAsync(plan.Command.Args, ct, plan.Command.Input, write: true);
+                    if (plan.Command.FollowUp != null)
+                        await _git.RunAsync(plan.Command.FollowUp, ct, write: true);
+                }
             }
             catch (RepositoryException)
             {
                 Record(file, "failed");
                 throw;
             }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Record(file, "failed");
+                throw new RepositoryException("Remote file operation failed. Refresh and check the repository and its permissions.");
+            }
             Record(file, "succeeded");
             Schedule();
-            return new() { OperationId = q.OperationId, State = "succeeded" };
+            return new()
+            {
+                OperationId = q.OperationId,
+                State = "succeeded",
+                Text = plan.Request.Action.StartsWith("tool-bisect-", StringComparison.Ordinal) ? Git.Redact(output) : null
+            };
         }
     }
 
@@ -106,10 +123,46 @@ public sealed partial class RepositorySession
         if (q.Message?.Length > 65536 || q.Message?.Contains('\0') == true ||
             target?.Length > 256 || target?.StartsWith('-') == true || target?.Any(char.IsControl) == true)
             throw Invalid();
-        if (state != "ready" && action is not ("stage" or "unstage" or "continue" or "abort" or "skip" or "commit"))
+        if (state != "ready" && action is not ("stage" or "unstage" or "continue" or "abort" or "skip" or "commit" or "index-stage-lines" or "index-unstage-lines")
+            && action?.StartsWith("conflict-", StringComparison.Ordinal) != true
+            && !(state == "bisect" && (action?.StartsWith("tool-bisect-", StringComparison.Ordinal) == true || action is "ref-checkout" or "ref-detach")))
             throw Invalid();
 
-        var proof = info.Fingerprint + state + Hash(await Run(["ls-files", "--stage", "-z"], ct));
+        if (_bare && !(action is "tool-settings" or "tool-gc" or "ref-create-tag" or "ref-delete-tags" or
+            "ref-delete-branches" or "ref-description" or "ref-rename" or "ref-upstream" or "ref-reset-branch" ||
+            (action == "ref-create-branch" && q.Ref?.Checkout != true) ||
+            (action?.StartsWith("sync-", StringComparison.Ordinal) == true && action is not ("sync-pull" or "sync-restore-comparison")) ||
+            action?.StartsWith("worktree-", StringComparison.Ordinal) == true))
+            throw new RepositoryException("This operation requires a working tree.");
+
+        var proof = info.Fingerprint + state + (_bare ? "" : Hash(await Run(["ls-files", "--stage", "-z"], ct)));
+        if (action is not ("stage" or "unstage"))
+            proof += Hash(await Run(["for-each-ref", "--format=%(refname) %(objectname)"], ct));
+        string amendParent = null;
+        if (q.Amend)
+        {
+            if (action is not ("unstage" or "index-unstage-lines") || info.State != "ready")
+                throw Invalid();
+            var amend = await AmendIndexAsync(ct);
+            amendParent = amend.Text;
+            info = info with { Changes = amend.Changes };
+            proof += amend.Head + amendParent;
+        }
+        if (action is "continue" or "skip" or "abort")
+            return await PrepareProgressAsync(q, info, proof, ct);
+        if (action?.StartsWith("index-", StringComparison.Ordinal) == true)
+            return await PrepareIndexAsync(q, info, proof, ct);
+        if (action?.StartsWith("conflict-", StringComparison.Ordinal) == true)
+            return await PrepareConflictAsync(q, info, proof, ct);
+        if (action?.StartsWith("ref-", StringComparison.Ordinal) == true)
+            return await PrepareRefAsync(q, info, proof, ct);
+        if (action?.StartsWith("sync-", StringComparison.Ordinal) == true)
+            return await PrepareSyncAsync(q, info, proof, ct);
+        if (action?.StartsWith("lfs-", StringComparison.Ordinal) == true)
+            return await PrepareLfsAsync(q, info, proof, ct);
+        if (action?.StartsWith("tool-", StringComparison.Ordinal) == true)
+            return await PrepareToolAsync(q, info, proof, ct);
+
         var description = $"{info.Branch} · {action}";
         Command command;
         if (action is "stage" or "unstage")
@@ -149,16 +202,17 @@ public sealed partial class RepositorySession
                     throw Invalid();
                 var diff = await DiffAsync(new()
                 {
-                    Path = path, Staged = unstage, ContextLines = q.ContextLines, IgnoreWhitespace = q.IgnoreWhitespace
+                    Path = path, Staged = unstage, Amend = q.Amend, ContextLines = q.ContextLines, IgnoreWhitespace = q.IgnoreWhitespace
                 }, ct);
                 if (q.Expected != null && q.Expected != diff.Fingerprint)
                     throw Stale();
                 fingerprints.Add(diff.Fingerprint);
                 if (q.IgnoreWhitespace)
-                    fingerprints.Add((await DiffAsync(new() { Path = path, Staged = unstage }, ct)).Fingerprint);
+                    fingerprints.Add((await DiffAsync(new() { Path = path, Staged = unstage, Amend = q.Amend }, ct)).Fingerprint);
                 description += "\n" + change.Label;
                 if (change.IsUnmerged)
                 {
+                    fingerprints.Add(await ConflictFingerprintAsync(path, info, ct));
                     description += "\nMark this conflict as resolved using the working tree.";
                     fingerprints.Add(Hash(await Run(["diff", "--ours", "--full-index", "--no-ext-diff", "--no-textconv", "--", path], ct)));
                 }
@@ -178,6 +232,7 @@ public sealed partial class RepositorySession
             }
             proof += string.Concat(fingerprints);
             string[] commandArgs = !unstage ? ["add", "-A"] :
+                amendParent != null ? ["restore", "--staged", "--source=" + amendParent] :
                 info.Head == "(initial)" ? ["rm", "--cached"] : ["restore", "--staged"];
             command = partial ?? new([..commandArgs, "--", ..paths]);
         }
@@ -185,7 +240,6 @@ public sealed partial class RepositorySession
         {
             if (q.Expected != null && q.Expected != info.Fingerprint)
                 throw Stale();
-            proof += Hash(await Run(["for-each-ref", "--format=%(refname) %(objectname)"], ct));
             if (action?.StartsWith("worktree-", StringComparison.Ordinal) == true ||
                 action?.StartsWith("submodule-", StringComparison.Ordinal) == true)
                 return await PrepareLayoutAsync(q, info, proof, ct);
@@ -209,8 +263,23 @@ public sealed partial class RepositorySession
             {
                 if (string.IsNullOrWhiteSpace(q.Message))
                     throw new RepositoryException("Enter a commit message.");
-                description += "\n" + q.Message + "\n\n" + string.Join('\n', info.Changes.Where(x => x.IsStaged).Select(x => x.Label));
-                command = new(action == "commit" ? ["commit", "-F", "-"] : ["commit", "--amend", "-F", "-"], q.Message);
+                var commitChanges = action == "amend" ? (await AmendIndexAsync(ct)).Changes : info.Changes;
+                description += "\n" + q.Message + "\n\n" + string.Join('\n', commitChanges.Where(x => x.IsStaged).Select(x => x.Label));
+                List<string> args = ["commit", "-F", "-"];
+                if (action == "amend")
+                {
+                    args.Add("--amend");
+                    if (q.ResetAuthor)
+                        args.Add("--reset-author");
+                }
+                if (q.SignOff)
+                    args.Add("--signoff");
+                if (q.NoVerify)
+                    args.Add("--no-verify");
+                if (q.AllowEmpty)
+                    args.Add("--allow-empty");
+                description += "\n\ngit " + string.Join(' ', args);
+                command = new([..args], q.Message);
             }
             else
             {
@@ -224,12 +293,9 @@ public sealed partial class RepositorySession
                 }
                 if (action is "fetch" or "pull" or "push")
                 {
-                    string[] remoteArgs = action == "push" ? ["remote", "get-url", "--push", "--all", target] :
-                        ["remote", "get-url", "--all", target];
-                    var destinations = await Run(remoteArgs, ct);
-                    proof += Hash(destinations);
-                    foreach (var url in destinations.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-                        description += "\n" + Git.Redact(url.Split('?', '#')[0]);
+                    var destination = await SyncDestinationAsync(target, action == "push", ct);
+                    proof += destination.Proof;
+                    description += "\n" + destination.Preview;
                 }
                 command = new(args);
             }

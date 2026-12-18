@@ -260,15 +260,15 @@ namespace SourceGit.Views
                             repo.SelectedViewIndex = 0;
                             e.Handled = true;
                             return;
-                        case Key.D2 or Key.NumPad2:
+                        case Key.D2 or Key.NumPad2 when !repo.IsBare:
                             repo.SelectedViewIndex = 1;
                             e.Handled = true;
                             return;
-                        case Key.D3 or Key.NumPad3:
+                        case Key.D3 or Key.NumPad3 when !repo.IsBare:
                             repo.SelectedViewIndex = 2;
                             e.Handled = true;
                             return;
-                        case Key.P when repo.IsLocal && e.KeyModifiers.HasFlag(KeyModifiers.Shift):
+                        case Key.P when e.KeyModifiers.HasFlag(KeyModifiers.Shift):
                             vm.CommandPalette = new ViewModels.RepositoryCommandPalette(repo);
                             e.Handled = true;
                             return;
@@ -277,12 +277,12 @@ namespace SourceGit.Views
                             e.Handled = true;
                             return;
                         case Key.B when e.KeyModifiers.HasFlag(KeyModifiers.Shift):
-                            if (repo.CanCreatePopup() && repo.GetSelectedCommitInHistory() is { } bc)
+                            if (repo.CanManageLayout() && repo.GetSelectedCommitInHistory() is { } bc)
                                 repo.ShowPopup(new ViewModels.CreateBranch(repo, bc));
                             e.Handled = true;
                             return;
                         case Key.T when e.KeyModifiers.HasFlag(KeyModifiers.Shift):
-                            if (repo.CanCreatePopup() && repo.GetSelectedCommitInHistory() is { } tc)
+                            if (repo.CanManageLayout() && repo.GetSelectedCommitInHistory() is { } tc)
                                 repo.ShowPopup(new ViewModels.CreateTag(repo, tc));
                             e.Handled = true;
                             return;

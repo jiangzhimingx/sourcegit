@@ -35,6 +35,30 @@ namespace SourceGit.ViewModels
             set => SetProperty(ref _selectedFile, value);
         }
 
+        public Repository Workspace { get; }
+
+        public OpenFileCommandPalette(Repository repo)
+        {
+            Workspace = repo;
+            _isLoading = true;
+            _ = LoadFilesAsync(repo);
+        }
+
+        private async Task LoadFilesAsync(Repository repo)
+        {
+            _repoFiles = [];
+            if (repo.CurrentBranch != null)
+            {
+                await repo.Remote.ReadAsync(async () =>
+                {
+                    var files = await repo.Remote.CallAsync("history.files", new() { Right = repo.CurrentBranch.Head });
+                    _repoFiles.AddRange(files.Text.Split('\0', StringSplitOptions.RemoveEmptyEntries));
+                });
+            }
+            IsLoading = false;
+            UpdateVisible();
+        }
+
         public OpenFileCommandPalette(string repo)
         {
             _repo = repo;
@@ -66,7 +90,7 @@ namespace SourceGit.ViewModels
             _visibleFiles.Clear();
             Close();
 
-            if (!string.IsNullOrEmpty(_selectedFile))
+            if (Workspace == null && !string.IsNullOrEmpty(_selectedFile))
                 Native.OS.OpenWithDefaultEditor(Native.OS.GetAbsPath(_repo, _selectedFile));
         }
 

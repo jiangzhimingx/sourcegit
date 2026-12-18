@@ -31,7 +31,10 @@ namespace SourceGit.ViewModels
             set
             {
                 if (SetProperty(ref _mode, value))
+                {
                     CanEditMessage = _mode == Models.MergeMode.Default || _mode == Models.MergeMode.NoFastForward;
+                    OnPropertyChanged(nameof(ShowMessageEditor));
+                }
             }
         }
 
@@ -43,9 +46,23 @@ namespace SourceGit.ViewModels
 
         public bool Edit
         {
-            get;
-            set;
-        } = false;
+            get => _edit;
+            set
+            {
+                if (SetProperty(ref _edit, value))
+                    OnPropertyChanged(nameof(ShowMessageEditor));
+            }
+        }
+
+        public bool ShowMessageEditor => !_repo.IsLocal && Edit && CanEditMessage;
+        public string Message { get; set; }
+
+        private string SourceHead => Source switch
+        {
+            Models.Branch branch => branch.Head,
+            Models.Tag tag => tag.SHA,
+            _ => ((Models.Commit)Source).SHA,
+        };
 
         public MergeTestingState TestingState
         {
@@ -56,6 +73,7 @@ namespace SourceGit.ViewModels
         public Merge(Repository repo, Models.Branch source, string into, bool forceFastForward)
         {
             _repo = repo;
+            _head = repo.CurrentBranch?.Head;
             _sourceName = source.FriendlyName;
 
             Source = source;
@@ -69,6 +87,7 @@ namespace SourceGit.ViewModels
         public Merge(Repository repo, Models.Commit source, string into)
         {
             _repo = repo;
+            _head = repo.CurrentBranch?.Head;
             _sourceName = source.SHA;
 
             Source = source;
@@ -81,6 +100,7 @@ namespace SourceGit.ViewModels
         public Merge(Repository repo, Models.Tag source, string into)
         {
             _repo = repo;
+            _head = repo.CurrentBranch?.Head;
             _sourceName = source.Name;
 
             Source = source;
@@ -92,6 +112,37 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+            {
+                var applied = await remote.WriteAsync(new()
+                {
+                    Action = "ref-merge",
+                    Left = _head,
+                    Right = SourceHead,
+                    SourceRef = Source switch
+                    {
+                        Models.Branch branch => branch.FullName,
+                        Models.Tag tag => "refs/tags/" + tag.Name,
+                        _ => null,
+                    },
+                    Ref = new() { Mode = Mode.Arg },
+                    Message = ShowMessageEditor ? Message : null,
+                });
+                if (applied && (Mode == Models.MergeMode.Squash || Mode == Models.MergeMode.DontCommit))
+                {
+                    await remote.ReadAsync(async () =>
+                    {
+                        var result = await remote.CallAsync("ref.merge-message", new()
+                        {
+                            Target = Mode == Models.MergeMode.Squash ? "squash" : "merge",
+                        });
+                        if (!string.IsNullOrEmpty(result.Text))
+                            _repo.SetCommitMessage(result.Text);
+                    });
+                }
+                return applied;
+            }
+
             using var lockWatcher = _repo.LockWatcher();
             _repo.ClearCommitMessage();
             ProgressDescription = $"Merging '{_sourceName}' into '{Into}' ...";
@@ -128,7 +179,12 @@ namespace SourceGit.ViewModels
 
         private Models.MergeMode AutoSelectMergeMode()
         {
-            var config = new Commands.Config(_repo.FullPath).Get($"branch.{Into}.mergeoptions");
+            var config = _repo.IsLocal ? new Commands.Config(_repo.FullPath).Get($"branch.{Into}.mergeoptions") : null;
+            return SelectMergeMode(config);
+        }
+
+        private Models.MergeMode SelectMergeMode(string config)
+        {
             var mode = config switch
             {
                 "--ff-only" => Models.MergeMode.FastForward,
@@ -142,7 +198,7 @@ namespace SourceGit.ViewModels
                 return mode;
 
             var preferredMergeModeIdx = _repo.Settings.PreferredMergeMode;
-            if (preferredMergeModeIdx < 0 || preferredMergeModeIdx > Models.MergeMode.Supported.Length)
+            if (preferredMergeModeIdx < 0 || preferredMergeModeIdx >= Models.MergeMode.Supported.Length)
                 return Models.MergeMode.Default;
 
             return Models.MergeMode.Supported[preferredMergeModeIdx];
@@ -150,6 +206,31 @@ namespace SourceGit.ViewModels
 
         private void Test()
         {
+            if (_repo.Remote is { } remote)
+            {
+                var original = Mode;
+                var current = _repo.CurrentBranch;
+                if (current is not { IsDetachedHead: false })
+                    return;
+                TestingState = MergeTestingState.Testing;
+                _ = remote.ReadAsync(async () =>
+                {
+                    var config = await remote.CallAsync("ref.merge-mode", new() { SourceRef = current.FullName, Right = _head });
+                    if (Mode == original && !Edit)
+                        Mode = SelectMergeMode(config.Text);
+
+                    var result = await remote.CallAsync("ref.test-merge", new() { Left = _head, Right = SourceHead });
+                    TestingState = result.State switch
+                    {
+                        "clean" => MergeTestingState.NoConflicts,
+                        "conflict" => MergeTestingState.WillCauseConflicts,
+                        "unsupported" => MergeTestingState.Disabled,
+                        _ => MergeTestingState.UnknownError,
+                    };
+                });
+                return;
+            }
+
             if (Native.OS.GitVersion < Models.GitVersions.TESTING_MERGE)
                 return;
 
@@ -172,6 +253,8 @@ namespace SourceGit.ViewModels
 
         private readonly Repository _repo = null;
         private readonly string _sourceName;
+        private readonly string _head;
+        private bool _edit;
         private Models.MergeMode _mode = Models.MergeMode.Default;
         private bool _canEditMessage = true;
         private MergeTestingState _testingState = MergeTestingState.Disabled;

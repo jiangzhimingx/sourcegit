@@ -65,7 +65,7 @@ namespace SourceGit.Views
         protected override void OnDataContextChanged(EventArgs e)
         {
             base.OnDataContextChanged(e);
-            SupportsContainsIn = DataContext is ViewModels.CommitDetail { Repository.IsLocal: true };
+            SupportsContainsIn = DataContext is ViewModels.CommitDetail;
         }
 
         private void OnDateTimeContextMenuRequested(object sender, ContextRequestedEventArgs e)

@@ -10,9 +10,11 @@ namespace SourceGit.ViewModels
             private set;
         }
 
+        public bool CanPush => _repo.CanSync;
+
         public bool PushToRemotes
         {
-            get => _repo.UIStates.PushToRemoteWhenDeleteTag;
+            get => CanPush && _repo.UIStates.PushToRemoteWhenDeleteTag;
             set => _repo.UIStates.PushToRemoteWhenDeleteTag = value;
         }
 
@@ -24,6 +26,15 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "ref-delete-tags",
+                    Ref = new() { Names = ["refs/tags/" + Target.Name] },
+                    Tips = [Target.SHA],
+                    UseRemote = PushToRemotes,
+                });
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = $"Deleting tag '{Target.Name}' ...";
 

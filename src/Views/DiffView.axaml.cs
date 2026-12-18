@@ -103,7 +103,10 @@ namespace SourceGit.Views
         {
             if (sender is Button { DataContext: Models.BinaryDiff diff } && diff.NewSize > 0)
             {
-                await this.ShowDialogAsync(new ViewModels.BinaryFileViewer(diff.Repository, diff.FilePath, diff.NewRevision));
+                if (diff.RemoteBytes != null)
+                    await this.ShowDialogAsync(new ViewModels.BinaryFileViewer(diff.FilePath, diff.RemoteBytes));
+                else if (diff.Repository != null)
+                    await this.ShowDialogAsync(new ViewModels.BinaryFileViewer(diff.Repository, diff.FilePath, diff.NewRevision));
                 e.Handled = true;
             }
         }

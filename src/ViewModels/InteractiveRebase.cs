@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -138,8 +139,10 @@ namespace SourceGit.ViewModels
 
         public string ConventionalTypesOverride
         {
-            get => _repo.Settings.ConventionalTypesOverride;
+            get => _repo.IsLocal ? _repo.Settings.ConventionalTypesOverride : null;
         }
+
+        public string RemoteConventionalTypes => _repo.RemoteConventionalTypes;
 
         public bool IsLoading
         {
@@ -174,9 +177,22 @@ namespace SourceGit.ViewModels
 
             Task.Run(async () =>
             {
-                var commits = await new Commands.QueryCommitsForInteractiveRebase(_repo.FullPath, on.SHA)
-                    .GetResultAsync()
-                    .ConfigureAwait(false);
+                var commits = new List<Models.InteractiveCommit>();
+                if (repo.Remote is { } remote)
+                {
+                    await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => remote.ReadAsync(async () =>
+                    {
+                        var result = await remote.CallAsync("tool.rebase", new() { Right = on.SHA });
+                        for (var index = 0; index < result.Commits.Count; index++)
+                            commits.Add(new() { Commit = RemoteRepository.ToCommit(result.Commits[index]), Message = result.Messages[index] });
+                    }));
+                }
+                else
+                {
+                    commits = await new Commands.QueryCommitsForInteractiveRebase(_repo.FullPath, on.SHA)
+                        .GetResultAsync()
+                        .ConfigureAwait(false);
+                }
 
                 var list = new List<InteractiveRebaseItem>();
                 var needReorder = new List<InteractiveRebaseReorderItem>();
@@ -356,7 +372,6 @@ namespace SourceGit.ViewModels
         {
             using var lockWatcher = _repo.LockWatcher();
 
-            var saveFile = Path.Combine(_repo.GitDir, "sourcegit.interactive_rebase");
             var collection = new Models.InteractiveRebaseJobCollection();
             collection.OrigHead = _repo.CurrentBranch.Head;
             collection.Onto = On.SHA;
@@ -384,6 +399,19 @@ namespace SourceGit.ViewModels
                     pending = item;
             }
 
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "tool-rebase",
+                    Left = Current.Head,
+                    Right = On.SHA,
+                    Ref = new() { AutoStash = AutoStash },
+                    NoVerify = NoVerify,
+                    Steps = collection.Jobs.Select(job => new Contracts.RebaseStep(job.SHA,
+                        job.Action.ToString().ToLowerInvariant(), job.Message)).ToArray(),
+                });
+
+            var saveFile = Path.Combine(_repo.GitDir, "sourcegit.interactive_rebase");
             await using (var stream = File.Create(saveFile))
             {
                 await JsonSerializer.SerializeAsync(stream, collection, JsonCodeGen.Default.InteractiveRebaseJobCollection);

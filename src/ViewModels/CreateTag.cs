@@ -41,13 +41,19 @@ namespace SourceGit.ViewModels
 
         public bool SignTag
         {
-            get;
-            set;
-        } = false;
+            get => _signTag;
+            set
+            {
+                _signEdited = true;
+                SetProperty(ref _signTag, value);
+            }
+        }
+
+        public bool CanPush => _repo.CanSync;
 
         public bool PushToRemotes
         {
-            get => _repo.UIStates.PushToRemoteWhenCreateTag;
+            get => CanPush && _repo.UIStates.PushToRemoteWhenCreateTag;
             set => _repo.UIStates.PushToRemoteWhenCreateTag = value;
         }
 
@@ -57,7 +63,7 @@ namespace SourceGit.ViewModels
             _basedOn = branch.Head;
 
             BasedOn = branch;
-            SignTag = new Commands.Config(repo.FullPath).Get("tag.gpgsign").Equals("true", StringComparison.OrdinalIgnoreCase);
+            LoadSignPreference();
         }
 
         public CreateTag(Repository repo, Models.Commit commit)
@@ -66,7 +72,22 @@ namespace SourceGit.ViewModels
             _basedOn = commit.SHA;
 
             BasedOn = commit;
-            SignTag = new Commands.Config(repo.FullPath).Get("tag.gpgsign").Equals("true", StringComparison.OrdinalIgnoreCase);
+            LoadSignPreference();
+        }
+
+        private void LoadSignPreference()
+        {
+            if (_repo.Remote is { } remote)
+            {
+                _ = remote.ReadAsync(async () =>
+                {
+                    var preference = await remote.CallAsync("ref.tag-sign", new());
+                    if (!_signEdited)
+                        SignTag = preference.Text == "true";
+                });
+            }
+            else
+                SignTag = new Commands.Config(_repo.FullPath).Get("tag.gpgsign").Equals("true", StringComparison.OrdinalIgnoreCase);
         }
 
         public static ValidationResult ValidateTagName(string name, ValidationContext ctx)
@@ -85,6 +106,17 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "ref-create-tag",
+                    Target = TagName,
+                    Right = _basedOn,
+                    Message = Message,
+                    UseRemote = PushToRemotes,
+                    Ref = new() { Annotated = Annotated, Sign = SignTag },
+                });
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = "Create tag...";
 
@@ -104,8 +136,8 @@ namespace SourceGit.ViewModels
             if (succ && remotes is { Count: > 0 })
             {
                 var fullname = $"refs/tags/{_tagName}";
-                foreach (var remote in remotes)
-                    await new Commands.Push(_repo.FullPath, remote, fullname, false)
+                foreach (var destination in remotes)
+                    await new Commands.Push(_repo.FullPath, destination, fullname, false)
                         .Use(log)
                         .ExecAsync();
             }
@@ -115,6 +147,8 @@ namespace SourceGit.ViewModels
         }
 
         private readonly Repository _repo = null;
+        private bool _signEdited;
+        private bool _signTag;
         private string _tagName = string.Empty;
         private readonly string _basedOn;
     }

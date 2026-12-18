@@ -8,7 +8,7 @@ public sealed partial class RepositorySession
     // acquire its own repo ID and permissions before accepting any write.
     private async Task<Reply> ReadModuleRevisionAsync(string method, Query q, CancellationToken ct)
     {
-        if (method is not ("submodule.revision" or "history.compare" or "diff.open"))
+        if (method is not ("submodule.revision" or "history.compare" or "diff.open" or "media.read"))
             throw Invalid();
         var module = ValidatePath(q.Module);
         var root = Path.Combine(_git.Root, module);
@@ -29,7 +29,7 @@ public sealed partial class RepositorySession
             try
             {
                 var revision = await child.HistoryAsync(new Query { Module = module, Right = q.Right }, ct);
-                var message = await child.Run(["show", "--no-patch", "--format=%B", q.Right], ct);
+                var message = await child.Run(["show", "--no-patch", "--no-show-signature", "--format=%B", q.Right], ct);
                 return revision with
                 {
                     Text = message.TrimEnd(),
@@ -42,6 +42,8 @@ public sealed partial class RepositorySession
                 return new() { Commits = [] };
             }
         }
+        if (method == "media.read")
+            return await child.ReadMediaAsync(method, q, ct);
         Oid(q.Left);
         return method == "history.compare" ? await child.CompareAsync(q, ct) : await child.DiffAsync(q, ct);
     }

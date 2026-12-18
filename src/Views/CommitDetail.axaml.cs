@@ -355,7 +355,8 @@ namespace SourceGit.Views
             if (sender is Grid { DataContext: Models.Change change } grid)
             {
                 if (DataContext is ViewModels.CommitDetail { Repository.IsLocal: false } remoteDetail)
-                    RemoteMenus.Files(grid, [change], history: remoteDetail.Repository, revision: remoteDetail.Commit?.SHA);
+                    RemoteMenus.Files(grid, [change], history: remoteDetail.Repository, revision: remoteDetail.Commit?.SHA,
+                        left: remoteDetail.Commit?.Parents.Count > 0 ? remoteDetail.Commit.Parents[0] : null);
                 else
                     CreateChangeContextMenu(change)?.Open(grid);
             }

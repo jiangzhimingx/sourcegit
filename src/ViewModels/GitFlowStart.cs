@@ -82,6 +82,15 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "tool-flow-start",
+                    Target = _name,
+                    SourceRef = _startPoint?.Name,
+                    FlowType = Type.ToString().ToLowerInvariant(),
+                });
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = $"Git Flow - Start {Prefix}{_name} ...";
 

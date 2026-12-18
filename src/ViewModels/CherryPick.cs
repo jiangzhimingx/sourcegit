@@ -67,6 +67,25 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+            {
+                var applied = await remote.WriteAsync(new()
+                {
+                    Action = "ref-cherry-pick",
+                    Tips = [.. Targets.ConvertAll(x => x.SHA)],
+                    Ref = new()
+                    {
+                        NoCommit = !AutoCommit,
+                        AppendSource = AppendSourceToMessage,
+                        Mainline = IsMergeCommit ? MainlineForMergeCommit + 1 : 0,
+                    },
+                });
+                if (applied && !AutoCommit && Targets.Count > 1)
+                    _repo.SetCommitMessage(string.Join('\n', Targets.ConvertAll(c => c.Subject)) + "\n\n" +
+                        string.Join('\n', Targets.ConvertAll(c => $"(cherry picked from commit {c.SHA})")));
+                return applied;
+            }
+
             using var lockWatcher = _repo.LockWatcher();
             _repo.ClearCommitMessage();
             ProgressDescription = "Cherry-Pick commit(s) ...";

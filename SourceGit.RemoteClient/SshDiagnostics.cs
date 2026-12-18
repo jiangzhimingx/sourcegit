@@ -50,10 +50,14 @@ public sealed class SshDiagnostics
 
     internal static string Operation(string method) => method switch
     {
-        "session.hello" or "server.list" or "server.complete" or "repo.open" or "repo.refresh" or "repo.close" or
+        "session.hello" or "server.list" or "server.complete" or "server.plan" or "server.create" or "repo.open" or "repo.refresh" or "repo.close" or
         "submodule.revision" or "history.file" or "history.page" or "history.detail" or "history.tree" or "history.files" or "history.blob" or
         "history.compare" or "history.blame" or "diff.open" or "working.plan" or "working.apply" or
-        "operation.status" => method,
+        "conflict.open" or "index.assumed" or "index.amend" or "index.patch" or "lfs.locks" or "lfs.object" or "lfs.status" or
+        "media.activity" or "media.blame" or "media.contains" or "media.patch" or "media.read" or "media.signature" or
+        "ref.description" or "ref.merge-message" or "ref.merge-mode" or "ref.stash-patch" or "ref.tag-sign" or
+        "ref.test-merge" or "ref.test-rebase" or "sync.remotes" or "tool.archive" or "tool.authors" or
+        "tool.patch" or "tool.rebase" or "tool.settings" or "tool.template" or "operation.status" => method,
         _ => "unknown",
     };
 

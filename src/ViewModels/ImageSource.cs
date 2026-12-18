@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Buffers.Binary;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -70,6 +71,66 @@ namespace SourceGit.ViewModels
             await using var stream = await Commands.QueryFileContent.FromLFSAsync(repo, lfs.Oid, lfs.Size).ConfigureAwait(false);
             return await Task.Run(() => LoadFromStream(stream, decoder)).ConfigureAwait(false);
         }
+
+        // An encoded byte limit alone does not bound the decoder's pixel buffer.
+        internal static ImageSource FromRemote(byte[] data, Models.ImageDecoder decoder)
+        {
+            if (data is not { Length: > 0 and <= Contracts.MediaLimits.Preview })
+                return new(null, 0);
+
+            try
+            {
+                using var stream = new MemoryStream(data, false);
+                int width, height;
+                switch (decoder)
+                {
+                    case Models.ImageDecoder.Builtin:
+                        using (var encoded = SkiaSharp.SKData.CreateCopy(data))
+                        using (var codec = SkiaSharp.SKCodec.Create(encoded))
+                        {
+                            if (codec == null)
+                                return new(null, 0);
+                            width = codec.Info.Width;
+                            height = codec.Info.Height;
+                        }
+                        break;
+                    case Models.ImageDecoder.Pfim:
+                        if (data.AsSpan().StartsWith("DDS "u8))
+                        {
+                            height = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(12));
+                            width = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(16));
+                        }
+                        else
+                        {
+                            width = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(12));
+                            height = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(14));
+                        }
+                        break;
+                    case Models.ImageDecoder.Tiff:
+                        return DecodeWithTiff(stream, data.Length, true);
+                    case Models.ImageDecoder.StbImage:
+                        var info = StbImageSharp.ImageInfo.FromStream(stream);
+                        if (!info.HasValue)
+                            return new(null, 0);
+                        width = info.Value.Width;
+                        height = info.Value.Height;
+                        stream.Position = 0;
+                        break;
+                    default:
+                        return new(null, 0);
+                }
+
+                return CanPreview(width, height) ? LoadFromStream(stream, decoder) : new(null, 0);
+            }
+            catch (Exception)
+            {
+                // Malformed or unsupported image. Keep the binary viewer available.
+                return new(null, 0);
+            }
+        }
+
+        private static bool CanPreview(int width, int height) =>
+            width is > 0 and <= 32768 && height is > 0 and <= 32768 && (long)width * height <= 32 * 1024 * 1024;
 
         private static ImageSource LoadFromStream(Stream stream, Models.ImageDecoder decoder)
         {
@@ -191,7 +252,7 @@ namespace SourceGit.ViewModels
             }
         }
 
-        private static ImageSource DecodeWithTiff(Stream stream, long size)
+        private static ImageSource DecodeWithTiff(Stream stream, long size, bool remote = false)
         {
             using (var tiff = Tiff.ClientOpen($"{Guid.NewGuid()}.tif", "r", stream, new TiffStream()))
             {
@@ -201,6 +262,8 @@ namespace SourceGit.ViewModels
                 // Currently only supports image when its `BITSPERSAMPLE` is one in [1,2,4,8,16]
                 var width = tiff.GetField(TiffTag.IMAGEWIDTH)[0].ToInt();
                 var height = tiff.GetField(TiffTag.IMAGELENGTH)[0].ToInt();
+                if (remote && !CanPreview(width, height))
+                    return new(null, 0);
                 var pixels = new int[width * height];
                 tiff.ReadRGBAImageOriented(width, height, pixels, Orientation.TOPLEFT);
 

@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 using Avalonia.Collections;
@@ -9,6 +11,8 @@ namespace SourceGit.ViewModels
 {
     public class RepositoryConfigure : ObservableObject
     {
+        public bool IsLocal => _repo.IsLocal;
+
         public string UserName
         {
             get;
@@ -167,7 +171,9 @@ namespace SourceGit.ViewModels
             if (!AvailableOpenAIServices.Contains(PreferredOpenAIService))
                 PreferredOpenAIService = "---";
 
-            _cached = new Commands.Config(repo.FullPath).ReadAll();
+            _cached = repo.IsLocal ? new Commands.Config(repo.FullPath).ReadAll() : repo.RemoteOptions.Options.Config;
+            if (!IsLocal)
+                _originalSettings = JsonSerializer.Serialize(repo.Settings, JsonCodeGen.Default.RepositorySettings);
             if (_cached.TryGetValue("user.name", out var name))
                 UserName = name;
             if (_cached.TryGetValue("user.email", out var email))
@@ -272,6 +278,39 @@ namespace SourceGit.ViewModels
 
         public async Task SaveAsync()
         {
+            if (_repo.Remote is { } remote)
+            {
+                var old = _repo.RemoteOptions;
+                var config = new Dictionary<string, string>();
+                void Changed(string key, string value, string fallback = "")
+                {
+                    value ??= "";
+                    if (value != _cached.GetValueOrDefault(key, fallback))
+                        config[key] = value;
+                }
+                Changed("user.name", UserName);
+                Changed("user.email", UserEmail);
+                Changed("user.signingkey", GPGUserSigningKey);
+                Changed("commit.gpgsign", GPGCommitSigningEnabled ? "true" : "false", "false");
+                Changed("tag.gpgsign", GPGTagSigningEnabled ? "true" : "false", "false");
+                Changed("fetch.prune", EnablePruneOnFetch ? "true" : "false", "false");
+                Changed("http.proxy", HttpProxy);
+                var trackers = IssueTrackers.Select(t => new Contracts.Tracker(t.Name, t.RegexString, t.URLTemplate, t.IsShared)).ToArray();
+                var settings = JsonSerializer.Serialize(_repo.Settings, JsonCodeGen.Default.RepositorySettings);
+                if (config.Count > 0 || settings != _originalSettings || !trackers.SequenceEqual(old.Options.Trackers))
+                {
+                    await remote.WriteAsync(new()
+                    {
+                        Action = "tool-settings",
+                        SourceRef = old.Fingerprint,
+                        Options = new(config, settings == _originalSettings ? old.Options.Settings : settings, trackers),
+                    });
+                    if (remote.Connected)
+                        await _repo.LoadOptionsAsync();
+                }
+                return;
+            }
+
             _repo.Settings.Save();
 
             await SetIfChangedAsync("user.name", UserName, "");
@@ -347,6 +386,7 @@ namespace SourceGit.ViewModels
             }
         }
 
+        private readonly string _originalSettings;
         private readonly Repository _repo;
         private readonly Dictionary<string, string> _cached;
         private string _httpProxy;

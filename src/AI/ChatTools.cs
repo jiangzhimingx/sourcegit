@@ -28,7 +28,7 @@ namespace SourceGit.AI
             }
             """)), false);
 
-        public static async Task<ToolChatMessage> ProcessAsync(ChatToolCall call, string repo, string amendParent, Action<string> output)
+        public static async Task<ToolChatMessage> ProcessAsync(ChatToolCall call, string repo, string amendParent, Action<string> output, Func<string, Task<string>> readChanges = null)
         {
             using var doc = JsonDocument.Parse(call.FunctionArguments);
 
@@ -40,6 +40,9 @@ namespace SourceGit.AI
                     throw new ArgumentException("file", "The file argument is required");
 
                 output?.Invoke($"Read changes in file: {filePath.GetString()}");
+
+                if (readChanges != null)
+                    return new ToolChatMessage(call.Id, await readChanges(filePath.GetString()));
 
                 var orgFilePath = hasOriginalFile ? originalFilePath.GetString() : string.Empty;
                 var rs = await new Commands.GetFileChangeForAI(repo, filePath.GetString(), orgFilePath, amendParent).ReadAsync();

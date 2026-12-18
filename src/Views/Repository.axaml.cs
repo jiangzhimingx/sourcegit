@@ -96,7 +96,13 @@ namespace SourceGit.Views
         {
             if (DataContext is ViewModels.Repository repo)
             {
-                await this.ShowDialogAsync(new ViewModels.RepositoryConfigure(repo));
+                if (repo.IsLocal || await repo.LoadOptionsAsync())
+                {
+                    var dialog = new ViewModels.RepositoryConfigure(repo);
+                    await this.ShowDialogAsync(dialog);
+                    if (!repo.IsLocal)
+                        await dialog.SaveAsync();
+                }
                 e.Handled = true;
             }
         }
@@ -534,7 +540,7 @@ namespace SourceGit.Views
         {
             if (sender is Button button &&
                 DataContext is ViewModels.Repository { IsBisectCommandRunning: false } repo &&
-                repo.CanCreatePopup())
+                repo.CanManageLayout())
                 await repo.ExecBisectCommandAsync(button.Tag as string);
 
             e.Handled = true;

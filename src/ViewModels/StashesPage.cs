@@ -12,6 +12,7 @@ namespace SourceGit.ViewModels
     {
         public RemoteRepository Remote => _repo.Remote;
         public bool IsLocal => _repo.IsLocal;
+        public bool CanEdit => _repo.CanEdit;
 
         public List<Models.Stash> Stashes
         {
@@ -152,7 +153,7 @@ namespace SourceGit.ViewModels
 
         public void ClearStashes()
         {
-            if (_repo.CanCreatePopup())
+            if (_repo.CanManageLayout())
                 _repo.ShowPopup(new ClearStashes(_repo));
         }
 
@@ -168,30 +169,35 @@ namespace SourceGit.ViewModels
 
         public void Apply(Models.Stash stash)
         {
-            if (!IsLocal)
-            {
-                Remote.RequestAction("stash-apply", stash.Name);
-                return;
-            }
-
-            if (_repo.CanCreatePopup())
+            if (_repo.CanManageLayout())
                 _repo.ShowPopup(new ApplyStash(_repo, stash));
         }
 
         public void CheckoutBranch(Models.Stash stash)
         {
-            if (_repo.CanCreatePopup())
+            if (_repo.CanManageLayout())
                 _repo.ShowPopup(new CheckoutBranchFromStash(_repo, stash));
         }
 
         public void Drop(Models.Stash stash)
         {
-            if (_repo.CanCreatePopup())
+            if (_repo.CanManageLayout())
                 _repo.ShowPopup(new DropStash(_repo, stash));
         }
 
         public async Task SaveStashAsPatchAsync(Models.Stash stash, string saveTo)
         {
+            if (Remote != null)
+            {
+                await Remote.ReadAsync(async () =>
+                {
+                    var patch = await Remote.CallAsync("ref.stash-patch", new() { Target = stash.Name, Right = stash.SHA });
+                    await File.WriteAllTextAsync(saveTo, patch.Text);
+                    _repo.SendNotification(App.Text("SaveAsPatchSuccess"));
+                });
+                return;
+            }
+
             var opts = new List<Models.DiffOption>();
             var changes = await new Commands.CompareRevisions(_repo.FullPath, $"{stash.SHA}^", stash.SHA)
                 .ReadAsync()
@@ -230,6 +236,19 @@ namespace SourceGit.ViewModels
 
         public async Task CheckoutFilesAsync(List<Models.Change> changes)
         {
+            if (Remote != null)
+            {
+                if (_selectedStash is { } stash)
+                    await Remote.WriteAsync(new()
+                    {
+                        Action = "ref-stash-checkout-files",
+                        Target = stash.Name,
+                        Right = stash.SHA,
+                        Paths = [.. changes.ConvertAll(c => c.Path)],
+                    });
+                return;
+            }
+
             var untracked = new List<string>();
             var added = new List<string>();
             var modified = new List<string>();
@@ -266,6 +285,19 @@ namespace SourceGit.ViewModels
 
         public async Task ApplySelectedChanges(List<Models.Change> changes)
         {
+            if (Remote != null)
+            {
+                if (_selectedStash is { } stash)
+                    await Remote.WriteAsync(new()
+                    {
+                        Action = "ref-stash-apply-files",
+                        Target = stash.Name,
+                        Right = stash.SHA,
+                        Paths = [.. changes.ConvertAll(c => c.Path)],
+                    });
+                return;
+            }
+
             if (_selectedStash == null)
                 return;
 

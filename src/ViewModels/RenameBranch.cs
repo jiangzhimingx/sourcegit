@@ -48,6 +48,15 @@ namespace SourceGit.ViewModels
             if (Target.Name.Equals(_name, StringComparison.Ordinal))
                 return true;
 
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "ref-rename",
+                    SourceRef = Target.FullName,
+                    Right = Target.Head,
+                    Target = _name,
+                });
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = $"Rename '{Target.Name}'";
 

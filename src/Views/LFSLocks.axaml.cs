@@ -32,7 +32,7 @@ namespace SourceGit.Views
             if (DataContext is not ViewModels.LFSLocks vm)
                 return;
 
-            var shouldContinue = await App.AskConfirmAsync(App.Text("GitLFS.Locks.UnlockAllMyLocks.Confirm"));
+            var shouldContinue = vm.IsRemote || await App.AskConfirmAsync(App.Text("GitLFS.Locks.UnlockAllMyLocks.Confirm"));
             if (!shouldContinue)
                 return;
 

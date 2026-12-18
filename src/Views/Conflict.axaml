@@ -21,6 +21,8 @@
           </Border>
 
           <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" Text="{Binding Description}"/>
+          <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" Text="{DynamicResource Text.File.Binary}"
+                     IsVisible="{Binding State, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static m:ConflictFileState.UnmergedBinary}}"/>
         </StackPanel>
 
         <Border Margin="16,0" Padding="8" CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource Brush.Border2}">
@@ -51,30 +53,34 @@
           </Border.DataTemplates>
 
           <Grid Margin="8,0,0,0" RowDefinitions="32,32" ColumnDefinitions="Auto,*">
-            <TextBlock Grid.Row="0" Grid.Column="0" Classes="info_label" Text="MINE"/>
+            <TextBlock Grid.Row="0" Grid.Column="0" Classes="info_label" Text="{DynamicResource Text.MergeConflictEditor.Mine}"/>
             <ContentControl Grid.Row="0" Grid.Column="1" Margin="16,0,0,0" Content="{Binding Mine}"/>
-            <TextBlock Grid.Row="1" Grid.Column="0" Classes="info_label" Text="THEIRS"/>
+            <TextBlock Grid.Row="1" Grid.Column="0" Classes="info_label" Text="{DynamicResource Text.MergeConflictEditor.Theirs}"/>
             <ContentControl Grid.Row="1" Grid.Column="1" Margin="16,0,0,0" Content="{Binding Theirs}"/>
           </Grid>
         </Border>
 
         <StackPanel Margin="0,8,0,0" Orientation="Horizontal" HorizontalAlignment="Center">
-          <Button Classes="flat" Margin="0,0,0,0" Click="OnUseTheirs">
+          <Button Classes="flat" Margin="0,0,0,0" Click="OnUseTheirs" IsEnabled="{Binding CanChoose}">
             <StackPanel Orientation="Horizontal">
               <Path Width="12" Height="12" Data="{StaticResource Icons.Incoming}"/>
               <TextBlock Margin="6,0,0,0" Text="{DynamicResource Text.WorkingCopy.Conflicts.UseTheirs}" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
-          <Button Classes="flat" Margin="8,0,0,0" Click="OnUseMine">
+          <Button Classes="flat" Margin="8,0,0,0" Click="OnUseMine" IsEnabled="{Binding CanChoose}">
             <StackPanel Orientation="Horizontal">
               <Path Width="12" Height="12" Data="{StaticResource Icons.Local}"/>
               <TextBlock Margin="6,0,0,0" Text="{DynamicResource Text.WorkingCopy.Conflicts.UseMine}" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
+          <Button Classes="flat primary" Margin="8,0,0,0" Click="OnMerge"
+                  IsVisible="{Binding CanOpenRemoteEditor}" Content="{DynamicResource Text.WorkingCopy.Conflicts.Merge}"/>
+          <Button Classes="flat primary" Margin="8,0,0,0" Click="OnStage"
+                  IsVisible="{Binding CanStage}" Content="{DynamicResource Text.RemoteSSH.Resolve}"/>
           <SplitButton Height="28"
                        Margin="8,0,0,0" Padding="8,0"
                        Click="OnMerge"
-                       IsVisible="{Binding State, Mode=OneWay, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static m:ConflictFileState.UnmergedText}}">
+                       IsVisible="{Binding CanOpenLocalEditor}">
             <SplitButton.Styles>
               <Style Selector="SplitButton">
                 <Setter Property="MinHeight" Value="24"/>
@@ -154,6 +160,8 @@
         <Path Width="64" Height="64" Data="{StaticResource Icons.Check}" Fill="Green"/>
         <TextBlock Margin="0,16,0,8" FontSize="20" FontWeight="Bold" Text="{DynamicResource Text.WorkingCopy.Conflicts.Resolved}" Foreground="{DynamicResource Brush.FG2}" HorizontalAlignment="Center"/>
         <TextBlock Text="{DynamicResource Text.WorkingCopy.CanStageTip}" Foreground="{DynamicResource Brush.FG2}" HorizontalAlignment="Center"/>
+        <Button Classes="flat primary" Margin="0,8,0,0" HorizontalAlignment="Center" Click="OnStage"
+                IsVisible="{Binding CanStage}" Content="{DynamicResource Text.RemoteSSH.Resolve}"/>
       </StackPanel>
     </Grid>
   </Border>

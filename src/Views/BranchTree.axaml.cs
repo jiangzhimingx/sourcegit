@@ -218,8 +218,8 @@ namespace SourceGit.Views
                 return;
             }
 
-            var ahead = branch.Ahead.Count;
-            var behind = branch.Behind.Count;
+            var ahead = branch.AheadCount;
+            var behind = branch.BehindCount;
             if (ahead > 0)
                 Text = behind > 0 ? App.Text("BranchTree.AheadBehind", ahead, behind) : App.Text("BranchTree.Ahead", ahead);
             else
@@ -256,9 +256,16 @@ namespace SourceGit.Views
                 if (tree is not { DataContext: ViewModels.Repository repo })
                     break;
 
-                if (!repo.IsLocal)
-                    break;
-                var description = await new Commands.Config(repo.FullPath).GetAsync($"branch.{branch.Name}.description");
+                var description = string.Empty;
+                if (repo.IsLocal)
+                    description = await new Commands.Config(repo.FullPath).GetAsync($"branch.{branch.Name}.description");
+                else if (!branch.IsDetachedHead)
+                    await repo.Remote.ReadAsync(async () =>
+                    {
+                        var result = await repo.Remote.CallAsync("ref.description", new() { SourceRef = branch.FullName, Right = branch.Head });
+                        if (DataContext == branch)
+                            description = result.Text;
+                    });
                 if (string.IsNullOrEmpty(description))
                     break;
 
@@ -527,13 +534,12 @@ namespace SourceGit.Views
                     CollectBranchesInNode(branches, node);
             }
 
-            if (!repo.IsLocal)
+            if (branches.Count == 0)
+                return;
+            if (!repo.IsLocal && branches.Count == 1)
             {
-                if (branches.Count == 1)
-                {
-                    var b = branches[0];
-                    RemoteMenus.Reference(this, repo, b.FriendlyName, b.FullName, b.Head, b.IsLocal && !b.IsCurrent);
-                }
+                var b = branches[0];
+                RemoteMenus.Reference(this, repo, b.FriendlyName, b.FullName, b.Head, b.IsLocal && !b.IsCurrent);
                 return;
             }
 
@@ -564,6 +570,7 @@ namespace SourceGit.Views
                 {
                     var mergeMulti = new MenuItem();
                     mergeMulti.Header = App.Text("BranchCM.MergeMultiBranches", branches.Count);
+                    mergeMulti.IsEnabled = repo.CanEdit;
                     mergeMulti.Icon = this.CreateMenuIcon("Icons.Merge");
                     mergeMulti.Click += (_, ev) =>
                     {
@@ -573,6 +580,7 @@ namespace SourceGit.Views
 
                     var deleteMulti = new MenuItem();
                     deleteMulti.Header = App.Text("BranchCM.DeleteMultiBranches", branches.Count);
+                    deleteMulti.IsEnabled = repo.CanEdit && (repo.CanSync || branches.TrueForAll(b => b.IsLocal));
                     deleteMulti.Icon = this.CreateMenuIcon("Icons.Clear");
                     deleteMulti.Tag = "Delete/Back";
                     deleteMulti.Click += (_, ev) =>
@@ -593,7 +601,7 @@ namespace SourceGit.Views
 
         private void OnTreeKeyDown(object _, KeyEventArgs e)
         {
-            if (DataContext is ViewModels.Repository { IsLocal: false } && e.Key is Key.Delete or Key.Back or Key.F2)
+            if (DataContext is ViewModels.Repository { CanEdit: false } && e.Key is Key.Delete or Key.Back or Key.F2)
                 return;
 
             var cmdKey = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
@@ -626,7 +634,7 @@ namespace SourceGit.Views
                         CollectBranchesInNode(branches, node);
                 }
 
-                if (branches.Find(x => x.IsCurrent) != null)
+                if (branches.Count == 0 || branches.Exists(x => x.IsCurrent || !x.IsLocal && !repo.CanSync))
                     return;
 
                 if (branches.Count == 1)
@@ -646,9 +654,9 @@ namespace SourceGit.Views
                 if (selected == null || selected.Count != 1)
                     return;
 
-                if (selected[0] is ViewModels.BranchTreeNode { Backend: Models.Branch { IsLocal: true } branch })
+                if (selected[0] is ViewModels.BranchTreeNode { Backend: Models.Branch { IsLocal: true, IsDetachedHead: false } branch })
                 {
-                    if (repo.CanCreatePopup())
+                    if (repo.CanManageLayout())
                         repo.ShowPopup(new ViewModels.RenameBranch(repo, branch));
 
                     e.Handled = true;
@@ -764,7 +772,7 @@ namespace SourceGit.Views
                         var fastForward = new MenuItem();
                         fastForward.Header = App.Text("BranchCM.FastForward", upstream.FriendlyName);
                         fastForward.Icon = this.CreateMenuIcon("Icons.FastForward");
-                        fastForward.IsEnabled = branch.Ahead.Count == 0 && branch.Behind.Count > 0;
+                        fastForward.IsEnabled = branch.AheadCount == 0 && branch.BehindCount > 0;
                         fastForward.Click += async (_, e) =>
                         {
                             if (repo.CanCreatePopup())
@@ -865,7 +873,7 @@ namespace SourceGit.Views
                     var fastForward = new MenuItem();
                     fastForward.Header = App.Text("BranchCM.FastForward", upstream.FriendlyName);
                     fastForward.Icon = this.CreateMenuIcon("Icons.FastForward");
-                    fastForward.IsEnabled = branch.Ahead.Count == 0 && branch.Behind.Count > 0;
+                    fastForward.IsEnabled = branch.AheadCount == 0 && branch.BehindCount > 0;
                     fastForward.Click += async (_, e) =>
                     {
                         if (repo.CanCreatePopup())
@@ -877,7 +885,7 @@ namespace SourceGit.Views
                     var fetchInto = new MenuItem();
                     fetchInto.Header = App.Text("BranchCM.FetchInto", upstream.FriendlyName, branch.Name);
                     fetchInto.Icon = this.CreateMenuIcon("Icons.Fetch");
-                    fetchInto.IsEnabled = branch.Ahead.Count == 0;
+                    fetchInto.IsEnabled = branch.AheadCount == 0;
                     fetchInto.Click += async (_, e) =>
                     {
                         if (repo.CanCreatePopup())

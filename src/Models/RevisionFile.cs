@@ -7,6 +7,8 @@ namespace SourceGit.Models
     public class RevisionBinaryFile
     {
         public string Repository { get; set; } = string.Empty;
+        public byte[] RemoteBytes { get; init; }
+        public bool PreviewLimited => Repository == null && Size > Contracts.MediaLimits.Preview;
         public string File { get; set; } = string.Empty;
         public string Revision { get; set; } = string.Empty;
         public long Size { get; set; } = 0;

@@ -59,8 +59,14 @@ namespace SourceGit.ViewModels
         public int UnsolvedCount
         {
             get => _unsolvedCount;
-            private set => SetProperty(ref _unsolvedCount, value);
+            private set
+            {
+                if (SetProperty(ref _unsolvedCount, value))
+                    OnPropertyChanged(nameof(CanSave));
+            }
         }
+
+        public bool CanSave => _repo.CanEdit && UnsolvedCount == 0 && _conflictRegions.Count > 0;
 
         public Vector ScrollOffset
         {
@@ -109,6 +115,17 @@ namespace SourceGit.ViewModels
             RefreshDisplayData();
         }
 
+        internal MergeConflictEditor(Repository repo, string filePath, Contracts.Reply preview, object mine, object theirs)
+        {
+            _repo = repo;
+            _filePath = filePath;
+            _fingerprint = preview.Fingerprint;
+            Mine = mine;
+            Theirs = theirs;
+            ParseOriginalContent(preview.Text, preview.Conflict.MarkerSize);
+            RefreshDisplayData();
+        }
+
         public Models.ConflictLineState GetLineState(int line)
         {
             if (line >= 0 && line < _lineStates.Count)
@@ -147,6 +164,35 @@ namespace SourceGit.ViewModels
             {
                 Error = "Cannot save: there are still unresolved conflicts.";
                 return false;
+            }
+
+            if (_repo.Remote is { } remote)
+            {
+                if (remote.Workspace != _repo || !remote.CanWrite)
+                {
+                    Error = App.Text("RemoteSSH.ReadOnly");
+                    return false;
+                }
+
+                var decisions = _conflictRegions.ConvertAll(r => r.ResolutionType switch
+                {
+                    Models.ConflictResolution.UseOurs => "ours",
+                    Models.ConflictResolution.UseTheirs => "theirs",
+                    Models.ConflictResolution.UseBothMineFirst => "ours-first",
+                    Models.ConflictResolution.UseBothTheirsFirst => "theirs-first",
+                    _ => throw new InvalidOperationException(),
+                });
+
+                var saved = await remote.WriteAsync(new()
+                {
+                    Action = "conflict-save",
+                    Path = _filePath,
+                    Expected = _fingerprint,
+                    Resolutions = decisions.ToArray(),
+                });
+                if (!saved && !string.IsNullOrEmpty(remote.Error))
+                    Error = remote.Error;
+                return saved;
             }
 
             var lines = _originalContent.Split('\n', StringSplitOptions.None);
@@ -221,7 +267,7 @@ namespace SourceGit.ViewModels
             Error = string.Empty;
         }
 
-        private void ParseOriginalContent(string content)
+        private void ParseOriginalContent(string content, int markerSize = 0)
         {
             _originalContent = content;
             _conflictRegions.Clear();
@@ -232,85 +278,69 @@ namespace SourceGit.ViewModels
             var lines = content.Split('\n', StringSplitOptions.None);
             var oursLines = new List<Models.ConflictLine>();
             var theirsLines = new List<Models.ConflictLine>();
-            int oursLineNumber = 1;
-            int theirsLineNumber = 1;
-            int i = 0;
-
-            while (i < lines.Length)
+            if (markerSize == 0)
             {
-                var line = lines[i];
+                // The local command does not report conflict-marker-size.
+                var start = Array.Find(lines, line => line.StartsWith("<<<<<<<", StringComparison.Ordinal));
+                markerSize = start == null ? 7 : start.Length - start.AsSpan().TrimStart('<').Length;
+            }
+            var blocks = Contracts.ConflictBlock.Parse(lines, markerSize);
+            if (blocks == null)
+            {
+                Error = "Incomplete conflict markers.";
+                return;
+            }
 
-                if (line.StartsWith("<<<<<<<", StringComparison.Ordinal))
+            int oursLineNumber = 1, theirsLineNumber = 1;
+            int next = 0;
+            foreach (var block in blocks)
+            {
+                AddCommonLines(block.Start);
+                var region = new Models.ConflictRegion
                 {
-                    var region = new Models.ConflictRegion
-                    {
-                        StartLineInOriginal = i,
-                        StartMarker = line,
-                    };
+                    StartLineInOriginal = block.Start,
+                    EndLineInOriginal = block.End,
+                    StartMarker = lines[block.Start],
+                    SeparatorMarker = lines[block.Separator],
+                    EndMarker = lines[block.End],
+                };
+                _conflictRegions.Add(region);
 
-                    oursLines.Add(new());
-                    theirsLines.Add(new());
-                    i++;
-
-                    // Collect ours content
-                    while (i < lines.Length &&
-                           !lines[i].StartsWith("|||||||", StringComparison.Ordinal) &&
-                           !lines[i].StartsWith("=======", StringComparison.Ordinal))
+                // Keep all three panes in original line coordinates, including
+                // the optional common ancestor section in diff3 and zdiff3.
+                for (var i = block.Start; i <= block.End; i++)
+                {
+                    var line = lines[i];
+                    if (i > block.Start && i < block.Base)
                     {
-                        line = lines[i];
                         region.OursContent.Add(line);
                         oursLines.Add(new(Models.ConflictLineType.Ours, line, oursLineNumber++));
                         theirsLines.Add(new());
-                        i++;
                     }
-
-                    // Skip diff3 base section if present
-                    if (i < lines.Length && lines[i].StartsWith("|||||||", StringComparison.Ordinal))
+                    else if (i > block.Separator && i < block.End)
                     {
-                        i++;
-                        while (i < lines.Length && !lines[i].StartsWith("=======", StringComparison.Ordinal))
-                            i++;
-                    }
-
-                    // Capture separator marker
-                    if (i < lines.Length && lines[i].StartsWith("=======", StringComparison.Ordinal))
-                    {
-                        oursLines.Add(new());
-                        theirsLines.Add(new());
-                        region.SeparatorMarker = lines[i];
-                        i++;
-                    }
-
-                    // Collect theirs content
-                    while (i < lines.Length && !lines[i].StartsWith(">>>>>>>", StringComparison.Ordinal))
-                    {
-                        line = lines[i];
                         region.TheirsContent.Add(line);
                         oursLines.Add(new());
                         theirsLines.Add(new(Models.ConflictLineType.Theirs, line, theirsLineNumber++));
-                        i++;
                     }
-
-                    // Capture end marker (e.g., ">>>>>>> feature-branch")
-                    if (i < lines.Length && lines[i].StartsWith(">>>>>>>", StringComparison.Ordinal))
+                    else
                     {
+                        if (i >= block.Base && i < block.Separator)
+                            region.BaseContent.Add(line);
                         oursLines.Add(new());
                         theirsLines.Add(new());
-
-                        region.EndMarker = lines[i];
-                        region.EndLineInOriginal = i;
-                        i++;
                     }
-
-                    _conflictRegions.Add(region);
                 }
-                else
+                next = block.End + 1;
+            }
+            AddCommonLines(lines.Length);
+
+            void AddCommonLines(int end)
+            {
+                for (var i = next; i < end; i++)
                 {
-                    oursLines.Add(new(Models.ConflictLineType.Common, line, oursLineNumber));
-                    theirsLines.Add(new(Models.ConflictLineType.Common, line, theirsLineNumber));
-                    i++;
-                    oursLineNumber++;
-                    theirsLineNumber++;
+                    oursLines.Add(new(Models.ConflictLineType.Common, lines[i], oursLineNumber++));
+                    theirsLines.Add(new(Models.ConflictLineType.Common, lines[i], theirsLineNumber++));
                 }
             }
 
@@ -428,6 +458,12 @@ namespace SourceGit.ViewModels
                             _lineStates.Add(Models.ConflictLineState.ConflictBlock);
                         }
 
+                        foreach (var line in currentRegion.BaseContent)
+                        {
+                            resultLines.Add(new(Models.ConflictLineType.Marker, line));
+                            _lineStates.Add(Models.ConflictLineState.ConflictBlock);
+                        }
+
                         resultLines.Add(new(Models.ConflictLineType.Marker, currentRegion.SeparatorMarker));
                         _lineStates.Add(Models.ConflictLineState.ConflictBlock);
 
@@ -470,6 +506,7 @@ namespace SourceGit.ViewModels
 
         private readonly Repository _repo;
         private readonly string _filePath;
+        private readonly string _fingerprint;
         private string _originalContent = string.Empty;
         private int _unsolvedCount = 0;
         private int _maxLineNumber = 0;

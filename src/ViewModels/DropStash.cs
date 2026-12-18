@@ -14,6 +14,14 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "ref-stash-drop",
+                    Target = Stash.Name,
+                    Right = Stash.SHA,
+                });
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = $"Dropping stash: {Stash.Name}";
 

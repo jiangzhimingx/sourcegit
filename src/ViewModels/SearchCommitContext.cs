@@ -228,9 +228,6 @@ namespace SourceGit.ViewModels
 
         private void UpdateSuggestions()
         {
-            if (!_histories.IsLocal)
-                return;
-
             if (_method == (int)Models.CommitSearchMethod.ByAuthor)
             {
                 if (_authors == null)
@@ -239,6 +236,28 @@ namespace SourceGit.ViewModels
                         return;
 
                     _requestingAuthors = true;
+                    if (_histories.Remote is { } remote)
+                    {
+                        _ = remote.ReadAsync(async () =>
+                        {
+                            try
+                            {
+                                var result = await remote.CallAsync("tool.authors", new());
+                                if (_histories.IsSearchingCommits)
+                                {
+                                    _authors = [];
+                                    foreach (var line in result.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                                        _authors.Add(Models.User.FindOrAdd(line));
+                                    UpdateSuggestions();
+                                }
+                            }
+                            finally
+                            {
+                                _requestingAuthors = false;
+                            }
+                        });
+                        return;
+                    }
 
                     Task.Run(async () =>
                     {
@@ -285,6 +304,28 @@ namespace SourceGit.ViewModels
                         return;
 
                     _requestingWorktreeFiles = true;
+                    if (_histories.Remote is { } remote)
+                    {
+                        _ = remote.ReadAsync(async () =>
+                        {
+                            try
+                            {
+                                if (_histories.CurrentBranch == null)
+                                    return;
+                                var result = await remote.CallAsync("history.files", new() { Right = _histories.CurrentBranch.Head });
+                                if (_histories.IsSearchingCommits)
+                                {
+                                    _worktreeFiles = [.. result.Text.Split('\0', StringSplitOptions.RemoveEmptyEntries)];
+                                    UpdateSuggestions();
+                                }
+                            }
+                            finally
+                            {
+                                _requestingWorktreeFiles = false;
+                            }
+                        });
+                        return;
+                    }
 
                     Task.Run(async () =>
                     {

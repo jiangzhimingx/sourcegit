@@ -73,15 +73,6 @@ namespace SourceGit.Views
             if (selected.Count == 1)
                 vm.ServerFile = selected[0].TryGetLocalPath();
         }
-
-        private void OnSkip(object sender, RoutedEventArgs e)
-            => (DataContext as ViewModels.RemoteRepository)?.RequestAction("skip");
-
-        private void OnContinue(object sender, RoutedEventArgs e)
-            => (DataContext as ViewModels.RemoteRepository)?.RequestAction("continue");
-
-        private void OnAbort(object sender, RoutedEventArgs e)
-            => (DataContext as ViewModels.RemoteRepository)?.RequestAction("abort");
     }
 
     public class RemoteLogButton : Button

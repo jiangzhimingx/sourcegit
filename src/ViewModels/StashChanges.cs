@@ -51,6 +51,25 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "ref-stash",
+                    Paths = _changes?.ConvertAll(x => x.Path).ToArray(),
+                    Message = Message,
+                    Staged = !HasSelectedFiles && OnlyStaged,
+                    Ref = new()
+                    {
+                        IncludeUntracked = HasSelectedFiles || (!OnlyStaged && IncludeUntracked),
+                        Mode = (DealWithChangesAfterStashing)ChangesAfterStashing switch
+                        {
+                            DealWithChangesAfterStashing.KeepIndex => "keep-index",
+                            DealWithChangesAfterStashing.KeepAll => "keep-all",
+                            _ => "discard",
+                        },
+                    },
+                });
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = "Stash changes ...";
 

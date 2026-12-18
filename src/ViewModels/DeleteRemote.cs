@@ -18,9 +18,11 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
-            using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = "Deleting remote ...";
+            if (!_repo.IsLocal)
+                return await _repo.Remote.WriteAsync(new() { Action = "sync-delete-remote", Target = Remote.Name });
 
+            using var lockWatcher = _repo.LockWatcher();
             var log = _repo.CreateLog("Delete Remote");
             Use(log);
 

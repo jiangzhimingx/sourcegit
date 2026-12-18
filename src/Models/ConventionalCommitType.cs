@@ -18,10 +18,12 @@ namespace SourceGit.Models
             Description = description;
         }
 
-        public static List<ConventionalCommitType> Load(string storageFile)
+        public static List<ConventionalCommitType> Load(string storageFile, string remoteTypes = null)
         {
             try
             {
+                if (!string.IsNullOrEmpty(remoteTypes))
+                    return JsonSerializer.Deserialize(remoteTypes, JsonCodeGen.Default.ListConventionalCommitType) ?? [];
                 if (!string.IsNullOrEmpty(storageFile) && File.Exists(storageFile))
                     return JsonSerializer.Deserialize(File.ReadAllText(storageFile), JsonCodeGen.Default.ListConventionalCommitType) ?? [];
             }

@@ -179,7 +179,10 @@ namespace SourceGit.Views
             if (sender is not Control { DataContext: Models.RevisionBinaryFile vm })
                 return;
 
-            await this.ShowDialogAsync(new ViewModels.BinaryFileViewer(vm.Repository, vm.File, vm.Revision));
+            if (vm.RemoteBytes != null)
+                await this.ShowDialogAsync(new ViewModels.BinaryFileViewer(vm.File, vm.RemoteBytes));
+            else if (vm.Repository != null)
+                await this.ShowDialogAsync(new ViewModels.BinaryFileViewer(vm.Repository, vm.File, vm.Revision));
             e.Handled = true;
         }
 

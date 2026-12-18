@@ -840,7 +840,7 @@
   <x:String x:Key="Text.RemoteSSH.KeychainReadFailed" xml:space="preserve">Cannot read the saved password. Unlock the system keychain or enter the password again.</x:String>
   <x:String x:Key="Text.RemoteSSH.More" xml:space="preserve">Load more</x:String>
   <x:String x:Key="Text.RemoteSSH.Name" xml:space="preserve">New branch or tag name</x:String>
-  <x:String x:Key="Text.RemoteSSH.Network" xml:space="preserve">Allow fetch, pull, push and submodule downloads using server credentials</x:String>
+  <x:String x:Key="Text.RemoteSSH.Network" xml:space="preserve">Allow network sync, LFS, submodules and configured external actions</x:String>
   <x:String x:Key="Text.RemoteSSH.New" xml:space="preserve">New</x:String>
   <x:String x:Key="Text.RemoteSSH.NoKeychain" xml:space="preserve">No system keychain is available. On Linux, install secret-tool and enable Secret Service.</x:String>
   <x:String x:Key="Text.RemoteSSH.Open" xml:space="preserve">Connect to an SSH server</x:String>
@@ -853,6 +853,15 @@
   <x:String x:Key="Text.RemoteSSH.Refresh" xml:space="preserve">Refresh</x:String>
   <x:String x:Key="Text.RemoteSSH.Remember" xml:space="preserve">Remember connection</x:String>
   <x:String x:Key="Text.RemoteSSH.RememberPassword" xml:space="preserve">Save password in system keychain</x:String>
+  <x:String x:Key="Text.RemoteSSH.Untrack" xml:space="preserve">Stop tracking, keep file</x:String>
+  <x:String x:Key="Text.RemoteSSH.RenameFile" xml:space="preserve">Rename file…</x:String>
+  <x:String x:Key="Text.GitLFS.UntrackPattern" xml:space="preserve">Remove track pattern…</x:String>
+  <x:String x:Key="Text.GitLFS.Unavailable" xml:space="preserve">Git LFS is unavailable on this server.</x:String>
+  <x:String x:Key="Text.RemoteSSH.PreviewLimit" xml:space="preserve">Preview limited to 8 MiB. Use Save As to export files up to 32 MiB.</x:String>
+  <x:String x:Key="Text.RemoteSSH.Create" xml:space="preserve">Initialize here or clone into the selected server folder</x:String>
+  <x:String x:Key="Text.RemoteSSH.Bare" xml:space="preserve">Bare repository</x:String>
+  <x:String x:Key="Text.RemoteSSH.AIConfirm" xml:space="preserve">Send the current branch, paths and staged changes for {1} file(s) to {0} for a commit message?</x:String>
+  <x:String x:Key="Text.RemoteSSH.TrustPrompt" xml:space="preserve">Git reports that this repository is owned by a different user. Trust {1} on {0} for this tab only? Git may run programs specified by the repository.</x:String>
   <x:String x:Key="Text.RemoteSSH.Resolve" xml:space="preserve">Mark resolved</x:String>
   <x:String x:Key="Text.RemoteSSH.Root" xml:space="preserve">Absolute path to the repository on Linux</x:String>
   <x:String x:Key="Text.RemoteSSH.Run" xml:space="preserve">Review operation…</x:String>

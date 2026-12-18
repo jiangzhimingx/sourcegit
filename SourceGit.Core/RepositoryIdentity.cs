@@ -6,7 +6,7 @@ namespace SourceGit.Core;
 // A path can start referring to a different worktree during a long-lived connection.
 internal sealed class RepositoryIdentity(string root, string gitDir, string common)
 {
-    private readonly (string Path, Identity Value)[] _paths = new[] { root, Path.Combine(root, ".git"), gitDir, common }
+    private readonly (string Path, Identity Value)[] _paths = new[] { root, root == gitDir ? root : Path.Combine(root, ".git"), gitDir, common }
         .Distinct().Select(path => (path, Read(path))).ToArray();
 
     public void Verify()
@@ -37,6 +37,13 @@ internal sealed class RepositoryIdentity(string root, string gitDir, string comm
         // Only gitfiles can be edited in place. Directory mtimes change during normal Git operations.
         var modified = (stat.Mode & 0xf000) == 0x8000 ? File.GetLastWriteTimeUtc(path).Ticks : 0;
         return new(stat.Device, stat.Inode, modified);
+    }
+
+    internal static bool IsRegularFile(int descriptor)
+    {
+        const int atEmptyPath = 0x1000;
+        const uint statxType = 1;
+        return Statx(descriptor, "", atEmptyPath, statxType, out var stat) == 0 && (stat.Mode & 0xf000) == 0x8000;
     }
 
     // Linux statx has a stable layout on x86_64 and aarch64, unlike struct stat.

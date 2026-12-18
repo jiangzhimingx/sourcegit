@@ -32,6 +32,16 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "ref-reset-branch",
+                    SourceRef = Target.FullName,
+                    Right = Target.Head,
+                    Target = _revision,
+                    Destination = (To as Models.Branch)?.FullName,
+                });
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = $"Reset {Target.Name} to {_revision} ...";
 

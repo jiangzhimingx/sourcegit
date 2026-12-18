@@ -69,6 +69,15 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "ref-rebase",
+                    Left = Current.Head,
+                    Right = _revision,
+                    Ref = new() { AutoStash = AutoStash, NoVerify = NoVerify },
+                });
+
             using var lockWatcher = _repo.LockWatcher();
             _repo.ClearCommitMessage();
             ProgressDescription = "Rebasing ...";
@@ -86,6 +95,23 @@ namespace SourceGit.ViewModels
 
         private void Test()
         {
+            if (_repo.Remote is { } remote)
+            {
+                TestingState = RebaseTestingState.Testing;
+                _ = remote.ReadAsync(async () =>
+                {
+                    var result = await remote.CallAsync("ref.test-rebase", new() { Left = Current.Head, Right = _revision });
+                    TestingState = result.State switch
+                    {
+                        "clean" => RebaseTestingState.NoConflicts,
+                        "conflict" => RebaseTestingState.WillCauseConflicts,
+                        "unsupported" => RebaseTestingState.Disabled,
+                        _ => RebaseTestingState.UnknownError,
+                    };
+                });
+                return;
+            }
+
             if (Native.OS.GitVersion < Models.GitVersions.REPLAY)
                 return;
 

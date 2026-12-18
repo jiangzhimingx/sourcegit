@@ -20,7 +20,7 @@
                  Text="{DynamicResource Text.Merge}"/>
     </StackPanel>
 
-    <Grid Margin="0,16,0,0" RowDefinitions="32,32,32,Auto,Auto" ColumnDefinitions="130,*">
+    <Grid Margin="0,16,0,0" RowDefinitions="32,32,32,Auto,Auto,Auto" ColumnDefinitions="130,*">
       <TextBlock Grid.Row="0" Grid.Column="0"
                  HorizontalAlignment="Right" VerticalAlignment="Center"
                  Margin="0,0,8,0"
@@ -113,7 +113,16 @@
                 IsVisible="{Binding CanEditMessage, Mode=OneWay}"
                 ToolTip.Tip="--edit"/>
 
-      <Grid Grid.Row="4" Grid.Column="1"
+      <TextBox Grid.Row="4" Grid.Column="1"
+               Height="78" Margin="0,0,0,8"
+               AcceptsReturn="True" AcceptsTab="False"
+               TextWrapping="Wrap" VerticalContentAlignment="Top"
+               Text="{Binding Message, Mode=TwoWay}"
+               IsVisible="{Binding ShowMessageEditor}"
+               Watermark="{DynamicResource Text.CommitMessageTextBox.Placeholder}"
+               Tag="{Binding Source={x:Static v:StealHotKey.Enter}}"/>
+
+      <Grid Grid.Row="5" Grid.Column="1"
             Height="32"
             IsVisible="{Binding TestingState, Converter={x:Static ObjectConverters.NotEqual}, ConverterParameter={x:Static vm:MergeTestingState.Disabled}}">
         <StackPanel Orientation="Horizontal"

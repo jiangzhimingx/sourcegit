@@ -86,6 +86,7 @@ namespace SourceGit.Models
         public string EndMarker { get; set; } = ">>>>>>>";
 
         public List<string> OursContent { get; set; } = new();
+        public List<string> BaseContent { get; set; } = new();
         public List<string> TheirsContent { get; set; } = new();
 
         public bool IsResolved { get; set; } = false;

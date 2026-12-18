@@ -38,6 +38,20 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "ref-checkout-ff",
+                    SourceRef = LocalBranch.FullName,
+                    Right = LocalBranch.Head,
+                    Target = RemoteBranch.FullName,
+                    Ref = new()
+                    {
+                        AutoStash = DealWithLocalChanges == Models.DealWithLocalChanges.StashAndReapply,
+                        DiscardChanges = DealWithLocalChanges == Models.DealWithLocalChanges.Discard,
+                    },
+                });
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = $"Checkout and Fast-Forward '{LocalBranch.Name}' ...";
 

@@ -10,6 +10,8 @@ namespace SourceGit.ViewModels
             get;
         }
 
+        public bool CanPush => _repo.CanSync;
+
         public bool DeleteFromRemote
         {
             get;
@@ -24,6 +26,15 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "ref-delete-tags",
+                    Ref = new() { Names = [.. Tags.ConvertAll(x => "refs/tags/" + x.Name)] },
+                    Tips = [.. Tags.ConvertAll(x => x.SHA)],
+                    UseRemote = DeleteFromRemote,
+                });
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = "Deleting multiple tags...";
 

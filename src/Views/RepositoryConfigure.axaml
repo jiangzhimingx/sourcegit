@@ -158,7 +158,7 @@
                    CornerRadius="3"
                    Text="{Binding ConventionalTypesOverride, Mode=TwoWay}">
             <TextBox.InnerRightContent>
-              <Button Classes="icon_button" Width="30" Height="30" Click="SelectConventionalTypesFile">
+              <Button Classes="icon_button" Width="30" Height="30" Click="SelectConventionalTypesFile" IsVisible="{Binding IsLocal}">
                 <Path Data="{StaticResource Icons.Folder.Open}" Fill="{DynamicResource Brush.FG1}"/>
               </Button>
             </TextBox.InnerRightContent>
@@ -497,7 +497,7 @@
                   <TextBlock Margin="0,12,0,0" Text="{DynamicResource Text.Configure.CustomAction.Executable}"/>
                   <TextBox Margin="0,4,0,0" Height="28" CornerRadius="3" Text="{Binding Executable, Mode=TwoWay}">
                     <TextBox.InnerRightContent>
-                      <Button Classes="icon_button" Width="30" Height="30" Click="SelectExecutableForCustomAction">
+                      <Button Classes="icon_button" Width="30" Height="30" Click="SelectExecutableForCustomAction" IsVisible="{Binding #ThisControl.((vm:RepositoryConfigure)DataContext).IsLocal}">
                         <Path Data="{StaticResource Icons.Folder.Open}" Fill="{DynamicResource Brush.FG1}"/>
                       </Button>
                     </TextBox.InnerRightContent>

@@ -8,6 +8,8 @@ namespace SourceGit.Views
 {
     public partial class CommitMessageEditor : ChromelessWindow
     {
+        public string RemoteConventionalTypes { get; init; }
+
         public string ConventionalTypesOverride
         {
             get;

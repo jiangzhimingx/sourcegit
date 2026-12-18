@@ -467,6 +467,15 @@ namespace SourceGit.Views
             set => SetAndRaise(ShowAdvancedOptionsProperty, ref _showAdvancedOptions, value);
         }
 
+        public static readonly StyledProperty<bool> AllowAIProperty =
+            AvaloniaProperty.Register<CommitMessageToolBox, bool>(nameof(AllowAI), true);
+
+        public bool AllowAI
+        {
+            get => GetValue(AllowAIProperty);
+            set => SetValue(AllowAIProperty, value);
+        }
+
         public static readonly DirectProperty<CommitMessageToolBox, string> CommitMessageProperty =
             AvaloniaProperty.RegisterDirect<CommitMessageToolBox, string>(
                 nameof(CommitMessage),
@@ -494,16 +503,17 @@ namespace SourceGit.Views
 
         private async void OnOpenCommitMessagePicker(object sender, RoutedEventArgs e)
         {
-            if (DataContext is ViewModels.WorkingCopy { Repository.IsLocal: false })
-                return;
-
             if (sender is Button button && DataContext is ViewModels.WorkingCopy vm && _showAdvancedOptions)
             {
                 var repo = vm.Repository;
                 var foreground = this.FindResource("Brush.FG1") as IBrush;
                 var menu = new ContextMenu() { MaxWidth = 480 };
 
-                var gitTemplate = await new Commands.Config(repo.FullPath).GetAsync("commit.template");
+                string gitTemplate = null;
+                if (repo.IsLocal)
+                    gitTemplate = await new Commands.Config(repo.FullPath).GetAsync("commit.template");
+                else
+                    await repo.Remote.ReadAsync(async () => gitTemplate = (await repo.Remote.CallAsync("tool.template", new())).Text);
                 var templateCount = repo.Settings.CommitTemplates.Count;
                 if (templateCount == 0 && string.IsNullOrEmpty(gitTemplate))
                 {
@@ -535,11 +545,11 @@ namespace SourceGit.Views
 
                     if (!string.IsNullOrEmpty(gitTemplate))
                     {
-                        if (!Path.IsPathRooted(gitTemplate))
+                        if (repo.IsLocal && !Path.IsPathRooted(gitTemplate))
                             gitTemplate = Native.OS.GetAbsPath(repo.FullPath, gitTemplate);
 
-                        var friendlyName = gitTemplate;
-                        if (!OperatingSystem.IsWindows())
+                        var friendlyName = repo.IsLocal ? gitTemplate : "commit.template";
+                        if (repo.IsLocal && !OperatingSystem.IsWindows())
                         {
                             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
                             var prefixLen = home.EndsWith('/') ? home.Length - 1 : home.Length;
@@ -555,7 +565,9 @@ namespace SourceGit.Views
                         gitTemplateItem.Icon = icon;
                         gitTemplateItem.Click += (_, ev) =>
                         {
-                            if (File.Exists(gitTemplate))
+                            if (!repo.IsLocal)
+                                vm.CommitMessage = gitTemplate;
+                            else if (File.Exists(gitTemplate))
                                 vm.CommitMessage = File.ReadAllText(gitTemplate);
                             ev.Handled = true;
                         };
@@ -632,7 +644,7 @@ namespace SourceGit.Views
 
         private void OnOpenOpenAIHelper(object sender, RoutedEventArgs e)
         {
-            if (DataContext is ViewModels.WorkingCopy { Repository.IsLocal: false })
+            if (!AllowAI)
                 return;
 
             if (DataContext is ViewModels.WorkingCopy vm && sender is Button button && _showAdvancedOptions)
@@ -694,12 +706,14 @@ namespace SourceGit.Views
             var conventionalTypesOverride = owner switch
             {
                 Launcher { DataContext: ViewModels.Launcher { ActivePage: { Data: ViewModels.Repository repo } } } => repo.Settings.ConventionalTypesOverride,
-                RepositoryConfigure { DataContext: ViewModels.RepositoryConfigure config } => config.ConventionalTypesOverride,
+                RepositoryConfigure { DataContext: ViewModels.RepositoryConfigure { IsLocal: true } config } => config.ConventionalTypesOverride,
                 CommitMessageEditor editor => editor.ConventionalTypesOverride,
                 _ => string.Empty
             };
 
-            var vm = new ViewModels.ConventionalCommitMessageBuilder(conventionalTypesOverride, text => CommitMessage = text);
+            var remoteTypes = DataContext is ViewModels.WorkingCopy wc ? wc.Repository.RemoteConventionalTypes :
+                (owner as CommitMessageEditor)?.RemoteConventionalTypes;
+            var vm = new ViewModels.ConventionalCommitMessageBuilder(conventionalTypesOverride, text => CommitMessage = text, remoteTypes);
             var builder = new ConventionalCommitMessageBuilder() { DataContext = vm };
             builder.Show(owner);
 
@@ -708,9 +722,6 @@ namespace SourceGit.Views
 
         private void OnOpenIssueLinks(object sender, RoutedEventArgs e)
         {
-            if (DataContext is ViewModels.WorkingCopy { Repository.IsLocal: false })
-                return;
-
             if (sender is Button button && DataContext is ViewModels.WorkingCopy vm && _showAdvancedOptions)
             {
                 var message = vm.CommitMessage ?? string.Empty;

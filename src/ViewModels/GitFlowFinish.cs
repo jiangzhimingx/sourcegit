@@ -42,6 +42,17 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "tool-flow-finish",
+                    Target = Branch.Name[_repo.GitFlow.GetPrefix(Type).Length..],
+                    FlowType = Type.ToString().ToLowerInvariant(),
+                    FlowRebase = RebaseBeforeMerging,
+                    FlowSquash = Squash,
+                    FlowKeep = KeepBranch,
+                });
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = $"Git Flow - Finish {Branch.Name} ...";
 

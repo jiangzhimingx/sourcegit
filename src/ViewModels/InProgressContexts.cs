@@ -11,6 +11,23 @@ namespace SourceGit.ViewModels
             protected set;
         }
 
+        internal static InProgressContext FromRemote(Contracts.Reply info)
+        {
+            if (info.Progress == null)
+                return null;
+
+            var source = Conflict.ToCommit(info.Progress.Source);
+            return info.State switch
+            {
+                "merge" => new MergeInProgress(info.Branch, source),
+                "cherry-pick" => new CherryPickInProgress(source),
+                "revert" => new RevertInProgress(source),
+                "rebase" => new RebaseInProgress(info.Head, source),
+                "am" => new AmInProgress(info.Progress.Step, info.Progress.Total),
+                _ => null,
+            };
+        }
+
         public async Task ContinueAsync(CommandLog log)
         {
             if (_continueCmd != null)
@@ -50,6 +67,13 @@ namespace SourceGit.ViewModels
         public string HeadName
         {
             get;
+        }
+
+        internal CherryPickInProgress(Models.Commit source)
+        {
+            Name = "Cherry-Pick";
+            Head = source;
+            HeadName = source?.GetFriendlyName() ?? "CHERRY_PICK_HEAD";
         }
 
         public CherryPickInProgress(Repository repo)
@@ -104,6 +128,15 @@ namespace SourceGit.ViewModels
         public Models.Commit Onto
         {
             get;
+        }
+
+        internal RebaseInProgress(string head, Models.Commit source)
+        {
+            Name = "Rebase";
+            StoppedAt = source;
+            Onto = new Models.Commit { SHA = head };
+            HeadName = source?.GetFriendlyName() ?? "REBASE_HEAD";
+            BaseName = head.Length >= 10 ? head[..10] : head;
         }
 
         public RebaseInProgress(Repository repo)
@@ -183,6 +216,13 @@ namespace SourceGit.ViewModels
             get;
         }
 
+        internal AmInProgress(int step, int total)
+        {
+            Name = "Apply Patch";
+            Progress = $"({step}/{total})";
+            CanSkip = true;
+        }
+
         public AmInProgress(Repository repo)
         {
             _repo = repo;
@@ -248,6 +288,12 @@ namespace SourceGit.ViewModels
             get;
         }
 
+        internal RevertInProgress(Models.Commit source)
+        {
+            Name = "Revert";
+            Head = source;
+        }
+
         public RevertInProgress(Repository repo)
         {
             Name = "Revert";
@@ -294,6 +340,14 @@ namespace SourceGit.ViewModels
         public string SourceName
         {
             get;
+        }
+
+        internal MergeInProgress(string current, Models.Commit source)
+        {
+            Name = "Merge";
+            Current = current;
+            Source = source;
+            SourceName = source?.GetFriendlyName() ?? "MERGE_HEAD";
         }
 
         public MergeInProgress(Repository repo)

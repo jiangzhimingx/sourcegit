@@ -94,6 +94,39 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+            {
+                var success = false;
+                await remote.ReadAsync(async () =>
+                {
+                    byte[] patch;
+                    if (_fromClipboard)
+                    {
+                        var text = Clipboard == null ? null : await Clipboard.TryGetTextAsync();
+                        if (string.IsNullOrEmpty(text))
+                            throw new InvalidOperationException("Clipboard is empty.");
+                        patch = System.Text.Encoding.UTF8.GetBytes(text);
+                    }
+                    else
+                    {
+                        await using var file = File.OpenRead(_patchFile);
+                        if (file.Length > 2949120)
+                            throw new InvalidOperationException("Patch too large (2.8 MiB maximum).");
+                        patch = new byte[file.Length];
+                        await file.ReadExactlyAsync(patch);
+                    }
+                    success = await remote.WriteAsync(new()
+                    {
+                        Action = !_fromClipboard && _canCreateCommit && CommitChanges ? "tool-am" : "tool-apply",
+                        Target = SelectedWhiteSpaceMode.Arg,
+                        Patch = patch,
+                        IgnoreWhitespace = _ignoreWhiteSpace,
+                        ThreeWay = ThreeWayMerge,
+                    });
+                });
+                return success;
+            }
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = "Apply patch...";
 

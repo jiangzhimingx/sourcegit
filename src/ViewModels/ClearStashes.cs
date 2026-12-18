@@ -11,6 +11,9 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new() { Action = "ref-stash-clear" });
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = "Clear all stashes...";
 

@@ -60,6 +60,7 @@
     <CheckBox Margin="4,6,0,0"
               Height="32"
               Content="{DynamicResource Text.DeleteMultiTags.DeleteFromRemotes}"
+              IsEnabled="{Binding CanPush}"
               IsChecked="{Binding DeleteFromRemote, Mode=TwoWay}"/>
 
     <TextBlock Margin="4,6,0,0"

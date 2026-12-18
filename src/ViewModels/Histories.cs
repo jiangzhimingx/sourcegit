@@ -164,7 +164,7 @@ namespace SourceGit.ViewModels
         public Models.Bisect Bisect
         {
             get => _bisect;
-            private set => SetProperty(ref _bisect, value);
+            internal set => SetProperty(ref _bisect, value);
         }
 
         public Models.Branch CurrentBranch
@@ -220,7 +220,7 @@ namespace SourceGit.ViewModels
 
         public bool IsOpenAsStandaloneVisible
         {
-            get => IsLocal && DetailContext is CommitDetail or RevisionCompare;
+            get => DetailContext is CommitDetail or RevisionCompare;
         }
 
         public bool IsCollapseDetails
@@ -367,7 +367,7 @@ namespace SourceGit.ViewModels
 
         public void CheckoutCommitDetached(Models.Commit c)
         {
-            if (!c.IsCurrentHead && _repo.CanCreatePopup())
+            if (!c.IsCurrentHead && _repo.CanManageLayout())
                 _repo.ShowPopup(new CheckoutDetached(_repo, c));
         }
 
@@ -397,14 +397,14 @@ namespace SourceGit.ViewModels
                     return false;
 
                 var lb = _repo.Branches.Find(x => x.IsLocal && x.Upstream == rb.FullName);
-                if (lb == null || lb.Ahead.Count > 0)
+                if (lb == null || lb.AheadCount > 0)
                 {
-                    if (_repo.CanCreatePopup())
+                    if (_repo.CanManageLayout())
                         _repo.ShowPopup(new CreateBranch(_repo, rb));
                 }
-                else if (lb.Behind.Count > 0)
+                else if (lb.BehindCount > 0)
                 {
-                    if (_repo.CanCreatePopup())
+                    if (_repo.CanManageLayout())
                         _repo.ShowPopup(new CheckoutAndFastForward(_repo, lb, rb));
                 }
                 else if (!lb.IsCurrent)
@@ -443,9 +443,9 @@ namespace SourceGit.ViewModels
                         continue;
 
                     var lb = _repo.Branches.Find(x => x.IsLocal && x.Upstream == rb.FullName);
-                    if (lb != null && lb.Behind.Count > 0 && lb.Ahead.Count == 0)
+                    if (lb != null && lb.BehindCount > 0 && lb.AheadCount == 0)
                     {
-                        if (_repo.CanCreatePopup())
+                        if (_repo.CanManageLayout())
                             _repo.ShowPopup(new CheckoutAndFastForward(_repo, lb, rb));
                         return;
                     }
@@ -454,7 +454,7 @@ namespace SourceGit.ViewModels
                 }
             }
 
-            if (_repo.CanCreatePopup())
+            if (_repo.CanManageLayout())
             {
                 if (firstRemoteBranch != null)
                     _repo.ShowPopup(new CreateBranch(_repo, firstRemoteBranch));
@@ -465,7 +465,7 @@ namespace SourceGit.ViewModels
 
         public async Task CherryPickAsync(Models.Commit commit)
         {
-            if (_repo.CanCreatePopup())
+            if (_repo.CanManageLayout())
             {
                 if (commit.Parents.Count <= 1)
                 {
@@ -478,7 +478,7 @@ namespace SourceGit.ViewModels
                     {
                         var parent = _commits.Find(x => x.SHA.Equals(sha, StringComparison.Ordinal));
                         if (parent == null)
-                            parent = await new Commands.QuerySingleCommit(_repo.FullPath, sha).GetResultAsync();
+                            parent = await GetCommitAsync(sha);
 
                         if (parent != null)
                             parents.Add(parent);
@@ -508,7 +508,7 @@ namespace SourceGit.ViewModels
             if (head == null)
             {
                 _searchCommitContext.Selected = null;
-                head = await new Commands.QuerySingleCommit(_repo.FullPath, "HEAD").GetResultAsync();
+                head = IsLocal ? await GetCommitAsync("HEAD") : _repo.CurrentBranch == null ? null : await GetCommitAsync(_repo.CurrentBranch.Head);
                 if (head != null)
                     DetailContext = new RevisionCompare(_repo, commit, head);
 

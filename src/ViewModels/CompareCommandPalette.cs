@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace SourceGit.ViewModels
 {
@@ -36,6 +37,8 @@ namespace SourceGit.ViewModels
         {
             _repo = repo;
             _basedOn = basedOn ?? repo.CurrentBranch;
+            if (!repo.IsLocal && _basedOn == null)
+                _basedOn = (object)repo.Branches.Find(b => !b.IsDetachedHead) ?? repo.Tags.FirstOrDefault();
             UpdateRefs();
         }
 
@@ -48,6 +51,8 @@ namespace SourceGit.ViewModels
         {
             _refs.Clear();
             Close();
+            if (!_repo.IsLocal && (_basedOn == null || _repo.Remote.Workspace != _repo))
+                return null;
             return _compareTo != null ? new Compare(_repo, _basedOn, _compareTo) : null;
         }
 

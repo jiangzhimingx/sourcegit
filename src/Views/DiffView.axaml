@@ -223,7 +223,6 @@
               <Path Width="14" Height="14" Stretch="Uniform" Data="{StaticResource Icons.Whitespace}"/>
             </ToggleButton>
 
-            <Button Classes="flat" Command="{Binding ShowPatch}" IsVisible="{Binding IsBlame}" Content="Diff"/>
             <Button x:Name="BtnOpenExternalMergeTool"
                     Classes="icon_button"
                     Width="28"
@@ -276,7 +275,10 @@
                       HorizontalAlignment="Center"
                       Content="{DynamicResource Text.Diff.Binary.ViewContentOfNew}"
                       IsVisible="{Binding NewSize, Mode=OneWay, Converter={x:Static c:LongConverters.IsGreaterThanZero}}"
+                      IsEnabled="{Binding !PreviewLimited}"
                       Click="OnOpenBinaryFileViewer"/>
+              <TextBlock Text="{DynamicResource Text.RemoteSSH.PreviewLimit}" IsVisible="{Binding PreviewLimited}"
+                         Margin="8" TextWrapping="Wrap" HorizontalAlignment="Center"/>
             </StackPanel>
           </DataTemplate>
 

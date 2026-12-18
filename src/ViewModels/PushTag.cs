@@ -36,9 +36,17 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
-            using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = "Pushing tag ...";
+            if (!_repo.IsLocal)
+                return await _repo.Remote.WriteAsync(new()
+                {
+                    Action = "sync-push-tag",
+                    Target = PushAllRemotes ? null : SelectedRemote.Name,
+                    SourceRef = $"refs/tags/{Target.Name}",
+                    Sync = new() { AllRemotes = PushAllRemotes },
+                });
 
+            using var lockWatcher = _repo.LockWatcher();
             var log = _repo.CreateLog("Push Tag");
             Use(log);
 

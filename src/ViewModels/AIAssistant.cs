@@ -59,15 +59,33 @@ namespace SourceGit.ViewModels
 
             var builder = new StringBuilder();
             foreach (var c in changes)
+            {
+                _selectedPaths.Add(c.Path);
                 SerializeChange(c, builder);
+            }
+            _amend = _repo.Remote != null && repo.WorkingCopy.UseAmend;
             _changeList = builder.ToString();
 
             if (changes.Count > 0 && changes[0].DataForAmend is { } amend)
                 _amendParent = amend.ParentSHA;
         }
 
+        private async Task<string> ReadRemoteChangesAsync(string path)
+        {
+            var remote = _repo.Remote;
+            if (!_selectedPaths.Contains(path) || remote.Workspace != _repo || !remote.AllowNetwork)
+                return string.Empty;
+
+            var reply = await remote.CallAsync("diff.open", new() { Path = path, Staged = true, Amend = _amend });
+            return reply.Text;
+        }
+
         public async Task GenAsync()
         {
+            if (_repo.Remote is { } remote && (!remote.AllowNetwork || remote.Workspace != _repo ||
+                !await App.AskConfirmAsync(App.Text("RemoteSSH.AIConfirm", _service.Name, _selectedPaths.Count))))
+                return;
+
             if (_cancel is { IsCancellationRequested: false })
                 _cancel.Cancel();
             _cancel = new CancellationTokenSource();
@@ -125,7 +143,7 @@ namespace SourceGit.ViewModels
                 builder.AppendLine("Asking AI to generate commit message...").AppendLine();
                 Text = builder.ToString();
 
-                await new AI.Agent(_service).GenerateCommitMessageAsync(_repo.FullPath, currentBranchName, _changeList, _amendParent, message =>
+                await new AI.Agent(_service).GenerateCommitMessageAsync(_repo.IsLocal ? _repo.FullPath : "SSH", currentBranchName, _changeList, _amendParent, message =>
                 {
                     builder.AppendLine(message);
 
@@ -142,7 +160,7 @@ namespace SourceGit.ViewModels
                     }
 
                     Dispatcher.UIThread.Post(() => Text = builder.ToString());
-                }, _cancel.Token);
+                }, _cancel.Token, _repo.IsLocal ? null : ReadRemoteChangesAsync);
 
                 Response = responseBuilder.ToString().Trim();
             }
@@ -196,6 +214,8 @@ namespace SourceGit.ViewModels
                 builder.Append(c.Path).AppendLine();
         }
 
+        private readonly bool _amend;
+        private readonly HashSet<string> _selectedPaths = new(StringComparer.Ordinal);
         private readonly Repository _repo = null;
         private readonly AI.Service _service = null;
         private readonly string _changeList = null;

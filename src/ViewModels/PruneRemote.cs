@@ -17,9 +17,11 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
-            using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = "Run `prune` on remote ...";
+            if (!_repo.IsLocal)
+                return await _repo.Remote.WriteAsync(new() { Action = "sync-prune", Target = Remote.Name });
 
+            using var lockWatcher = _repo.LockWatcher();
             var log = _repo.CreateLog($"Prune Remote '{Remote.Name}'");
             Use(log);
 

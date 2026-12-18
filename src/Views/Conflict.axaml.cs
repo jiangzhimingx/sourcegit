@@ -48,6 +48,14 @@ namespace SourceGit.Views
             e.Handled = true;
         }
 
+        private async void OnStage(object _, RoutedEventArgs e)
+        {
+            if (DataContext is ViewModels.Conflict { CanStage: true } vm)
+                await vm.StageAsync();
+
+            e.Handled = true;
+        }
+
         private async void OnMergeExternal(object _, RoutedEventArgs e)
         {
             if (DataContext is ViewModels.Conflict vm)

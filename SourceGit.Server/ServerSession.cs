@@ -7,6 +7,7 @@ namespace SourceGit.Server;
 // The stdio request loop serializes access to the map. Watchers only emit IDs.
 internal sealed class ServerSession : IAsyncDisposable
 {
+    private readonly RepositoryCreation _creation = new();
     private readonly Dictionary<string, RepositorySession> _repositories = new();
 
     public event Action<string> Changed;
@@ -15,6 +16,10 @@ internal sealed class ServerSession : IAsyncDisposable
     {
         if (method is "server.list" or "server.complete")
             return ListFolders(query, method == "server.complete", ct);
+        if (method == "server.plan")
+            return _creation.Review(query.Path == null ? query : query with { Path = ExpandHome(query.Path) });
+        if (method == "server.create")
+            return await _creation.CreateAsync(query, ct);
         if (method == "repo.open")
         {
             if (query.Path != null)
@@ -68,7 +73,9 @@ internal sealed class ServerSession : IAsyncDisposable
         static bool IsRepository(string directory)
         {
             var marker = Path.Combine(directory, ".git");
-            return Directory.Exists(marker) || File.Exists(marker);
+            return Directory.Exists(marker) || File.Exists(marker) ||
+                (File.Exists(Path.Combine(directory, "HEAD")) && Directory.Exists(Path.Combine(directory, "objects"))
+                    && Directory.Exists(Path.Combine(directory, "refs")));
         }
 
         try

@@ -35,6 +35,29 @@ namespace SourceGit.ViewModels
             set => SetProperty(ref _selectedFile, value);
         }
 
+        internal FileHistoryCommandPalette(Repository repo)
+        {
+            _ssh = repo;
+            _revision = repo.CurrentBranch?.Head;
+            if (string.IsNullOrEmpty(_revision))
+                return;
+
+            _isLoading = true;
+            _ = repo.Remote.ReadAsync(async () =>
+            {
+                try
+                {
+                    var reply = await repo.Remote.CallAsync("history.files", new() { Right = _revision });
+                    _repoFiles = [.. reply.Text.Split('\0', StringSplitOptions.RemoveEmptyEntries)];
+                    UpdateVisible();
+                }
+                finally
+                {
+                    IsLoading = false;
+                }
+            });
+        }
+
         public FileHistoryCommandPalette(string repo)
         {
             _repo = repo;
@@ -62,10 +85,14 @@ namespace SourceGit.ViewModels
 
         public FileHistories Launch()
         {
+            if (IsLoading || string.IsNullOrEmpty(_selectedFile))
+                return null;
             _repoFiles.Clear();
             _visibleFiles.Clear();
             Close();
-            return !string.IsNullOrEmpty(_selectedFile) ? new FileHistories(_repo, _selectedFile) : null;
+            if (_ssh != null)
+                return _ssh.Remote.Workspace == _ssh ? new FileHistories(_ssh, _selectedFile, _revision) : null;
+            return new FileHistories(_repo, _selectedFile);
         }
 
         private void UpdateVisible()
@@ -101,6 +128,8 @@ namespace SourceGit.ViewModels
             }
         }
 
+        private readonly Repository _ssh;
+        private readonly string _revision;
         private string _repo = null;
         private bool _isLoading = false;
         private List<string> _repoFiles = null;

@@ -53,41 +53,8 @@ namespace SourceGit.ViewModels
             set => SetProperty(ref _selectedChunk, value);
         }
 
-        // The SSH protocol accepts whole Git hunks only. Never widen a line
-        // selection to the surrounding changes without showing that exact range.
-        public int? RemoteHunkIndex(TextDiffSelectedChunk chunk)
-        {
-            var lines = Data.Lines;
-            if (!chunk.Combined || chunk.StartIdx < 0 || chunk.EndIdx >= lines.Count ||
-                lines[chunk.StartIdx].Type != Models.TextDiffLineType.Indicator ||
-                FindRangeByIndex(lines, chunk.StartIdx) != (chunk.StartIdx, chunk.EndIdx))
-                return null;
-
-            var index = 0;
-            for (var i = 0; i < chunk.StartIdx; i++)
-            {
-                if (lines[i].Type == Models.TextDiffLineType.Indicator)
-                    index++;
-            }
-            return index;
-        }
-
         public (int, int) FindRangeByIndex(List<Models.TextDiffLine> lines, int lineIdx)
         {
-            if (Option.IsRemote)
-            {
-                var first = lineIdx;
-                while (first >= 0 && lines[first].Type != Models.TextDiffLineType.Indicator)
-                    first--;
-                if (first < 0)
-                    return (-1, -1);
-
-                var last = lineIdx;
-                while (last + 1 < lines.Count && lines[last + 1].Type != Models.TextDiffLineType.Indicator)
-                    last++;
-                return (first, last);
-            }
-
             var startIdx = -1;
             var endIdx = -1;
 

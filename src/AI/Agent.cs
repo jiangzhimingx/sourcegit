@@ -14,7 +14,7 @@ namespace SourceGit.AI
             _service = service;
         }
 
-        public async Task GenerateCommitMessageAsync(string repo, string currentBranch, string changeList, string amendParent, Action<string> onUpdate, CancellationToken cancellation)
+        public async Task GenerateCommitMessageAsync(string repo, string currentBranch, string changeList, string amendParent, Action<string> onUpdate, CancellationToken cancellation, Func<string, Task<string>> readChanges = null)
         {
             var chatClient = _service.GetOpenAIClient().GetChatClient(_service.Model);
             if (chatClient == null)
@@ -100,7 +100,7 @@ namespace SourceGit.AI
 
                             foreach (var call in completion.ToolCalls)
                             {
-                                var result = await ChatTools.ProcessAsync(call, repo, amendParent, onUpdate);
+                                var result = await ChatTools.ProcessAsync(call, repo, amendParent, onUpdate, readChanges);
                                 messages.Add(result);
                             }
 

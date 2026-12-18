@@ -71,6 +71,26 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+            {
+                if (remote.Workspace != _repo)
+                    return false;
+                var request = Mode is DiscardAllMode options
+                    ? new Contracts.Query
+                    {
+                        Action = "index-discard-all",
+                        IncludeModified = options.IncludeModified,
+                        IncludeUntracked = options.IncludeUntracked,
+                        IncludeIgnored = options.IncludeIgnored,
+                    }
+                    : new Contracts.Query { Action = "index-discard", Paths = _changes.ConvertAll(x => x.Path).ToArray() };
+                if (!await remote.WriteAsync(request))
+                    return false;
+                if (_next != null)
+                    _repo.WorkingCopy.SelectedUnstaged = new(new List<Models.Change> { _next });
+                return true;
+            }
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = _changes == null ? "Discard all local changes ..." : $"Discard total {_changes.Count} changes ...";
 

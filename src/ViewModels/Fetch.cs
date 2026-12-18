@@ -49,7 +49,8 @@ namespace SourceGit.ViewModels
             _repo = repo;
             IsFetchAllRemoteVisible = repo.Remotes.Count > 1 && preferredRemote == null;
             _fetchAllRemotes = IsFetchAllRemoteVisible && _repo.UIStates.FetchAllRemotes;
-            CanTerminate = true;
+            if (repo.IsLocal)
+                CanTerminate = true;
 
             if (preferredRemote != null)
             {
@@ -68,6 +69,21 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (!_repo.IsLocal)
+            {
+                ProgressDescription = "Fetching ...";
+                var fetched = await _repo.Remote.WriteAsync(new()
+                {
+                    Action = "sync-fetch",
+                    Target = FetchAllRemotes ? null : SelectedRemote.Name,
+                    Force = Force,
+                    Sync = new() { AllRemotes = FetchAllRemotes, NoTags = NoTags },
+                });
+                if (fetched)
+                    _repo.MarkFetched();
+                return fetched;
+            }
+
             using var lockWatcher = _repo.LockWatcher();
 
             var navigateToUpstreamHEAD = _repo.IsDashboardVisible &&

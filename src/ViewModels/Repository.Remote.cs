@@ -12,27 +12,32 @@ namespace SourceGit.ViewModels
         public bool IsLocal => Remote == null;
         public bool CanEdit => IsLocal || Remote.CanWrite;
         public bool CanFetchSubmodules => IsLocal || (Remote.CanWrite && Remote.AllowNetwork);
+        public bool CanRunRemoteActions => IsLocal || (Remote.CanWrite && Remote.AllowNetwork);
         public bool CanSync => IsLocal || Remote.CanSync;
 
         // This instance owns the same presentation state as a local repository. The
         // SSH session owns its lifetime, filesystem monitoring and all Git operations.
-        internal Repository(RemoteRepository remote)
+        internal Repository(RemoteRepository remote, bool bare = false)
         {
             Remote = remote;
+            IsBare = bare;
             FullPath = GitDir = _gitCommonDir = $"ssh://{Guid.NewGuid():N}";
             _settings = new Models.RepositorySettings();
             _uiStates = new Models.RepositoryUIStates();
             _histories = new Histories(this);
             _workingCopy = new WorkingCopy(this);
             _stashesPage = new StashesPage(this);
-            _selectedViewIndex = Preferences.Instance.ShowLocalChangesByDefault ? 1 : 0;
+            _selectedViewIndex = !bare && Preferences.Instance.ShowLocalChangesByDefault ? 1 : 0;
         }
 
         internal void UpdateRemote(Reply info, bool refreshRefs, bool refreshStashes, bool refreshModules, bool refreshWorktrees)
         {
             OnPropertyChanged(nameof(CanEdit));
             OnPropertyChanged(nameof(CanSync));
+            OnPropertyChanged(nameof(CanRunRemoteActions));
             OnPropertyChanged(nameof(CanFetchSubmodules));
+            _workingCopy.HasRemotes = info.Remotes.Length > 0;
+            UpdateTools(info);
             if (refreshModules)
             {
                 Submodules = info.Submodules.ConvertAll(m => new Models.Submodule
@@ -73,7 +78,9 @@ namespace SourceGit.ViewModels
                         {
                             Name = reference.Name[10..],
                             SHA = reference.Oid,
-                            Creator = Models.User.Invalid,
+                            Creator = string.IsNullOrEmpty(reference.Creator) ? Models.User.Invalid : Models.User.FindOrAdd(reference.Creator),
+                            IsAnnotated = reference.Annotated,
+                            Message = reference.Subject ?? string.Empty,
                             CreatorDate = reference.Time,
                         });
                         continue;
@@ -118,7 +125,7 @@ namespace SourceGit.ViewModels
                     });
                 }
 
-                Remotes = info.Remotes.Select(name => new Models.Remote { Name = name, URL = string.Empty }).ToList();
+                UpdateSyncModels(info, branches);
                 Branches = branches;
                 CurrentBranch = branches.Find(x => x.IsCurrent);
                 var builder = BuildBranchTree(branches, Remotes);
@@ -149,7 +156,9 @@ namespace SourceGit.ViewModels
 
             var changes = info.Changes.Where(x => IncludeUntracked || x.Worktree != "?").Select(ToChange).ToList();
             changes.Sort((l, r) => Models.NumericSort.Compare(l.Path, r.Path));
+            _workingCopy.SetRemoteProgress(info);
             _workingCopy.SetData(changes);
+            OnPropertyChanged(nameof(InProgressContext));
             LocalChangesCount = changes.Count;
         }
 
@@ -173,6 +182,7 @@ namespace SourceGit.ViewModels
 
             return new Models.Change
             {
+                ConflictReason = Conflict.GetReason(change),
                 Path = change.Path,
                 OriginalPath = change.OriginalPath ?? string.Empty,
                 Index = change.IsUnmerged ? Models.ChangeState.None : Parse(change.Index),

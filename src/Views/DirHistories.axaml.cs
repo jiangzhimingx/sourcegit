@@ -28,14 +28,19 @@ namespace SourceGit.Views
                 ToolTip.SetTip(border, null);
         }
 
-        private void OnCommitSubjectPointerMoved(object sender, PointerEventArgs e)
+        private async void OnCommitSubjectPointerMoved(object sender, PointerEventArgs e)
         {
             if (sender is Border { DataContext: Models.Commit commit } border &&
                 DataContext is ViewModels.DirHistories vm)
             {
                 var tooltip = ToolTip.GetTip(border);
                 if (tooltip == null)
-                    ToolTip.SetTip(border, vm.GetCommitFullMessage(commit));
+                {
+                    ToolTip.SetTip(border, commit.Subject);
+                    var message = await vm.GetCommitFullMessageAsync(commit);
+                    if (border.DataContext == commit)
+                        ToolTip.SetTip(border, message);
+                }
             }
         }
     }

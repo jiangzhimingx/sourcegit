@@ -179,6 +179,31 @@ namespace SourceGit.ViewModels
 
         public async Task<List<Models.Decorator>> GetRefsContainsThisCommitAsync()
         {
+            if (_repo.Remote is { } remote)
+            {
+                var commit = _commit;
+                var refs = new List<Models.Decorator>();
+                if (remote.Workspace != _repo || commit == null)
+                    return refs;
+                await remote.ReadAsync(async () =>
+                {
+                    var reply = await remote.CallAsync("media.contains", new() { Right = commit.SHA });
+                    if (_commit != commit)
+                        return;
+                    foreach (var name in reply.RefNames)
+                    {
+                        if (name.EndsWith("/HEAD", StringComparison.Ordinal))
+                            continue;
+                        if (name.StartsWith("refs/heads/", StringComparison.Ordinal))
+                            refs.Add(new() { Name = name[11..], Type = Models.DecoratorType.LocalBranchHead });
+                        else if (name.StartsWith("refs/remotes/", StringComparison.Ordinal))
+                            refs.Add(new() { Name = name[13..], Type = Models.DecoratorType.RemoteBranchHead });
+                        else if (name.StartsWith("refs/tags/", StringComparison.Ordinal))
+                            refs.Add(new() { Name = name[10..], Type = Models.DecoratorType.Tag });
+                    }
+                });
+                return refs;
+            }
             return await new Commands.QueryRefsContainsCommit(_repo.FullPath, _commit.SHA)
                 .GetResultAsync()
                 .ConfigureAwait(false);
@@ -202,7 +227,7 @@ namespace SourceGit.ViewModels
         public async Task<Models.Commit> GetCommitAsync(string sha)
         {
             if (!_repo.IsLocal)
-                return await _repo.Remote.GetCommitAsync(sha);
+                return _repo.Remote.Workspace == _repo ? await _repo.Remote.GetCommitAsync(sha) : null;
             return await new Commands.QuerySingleCommit(_repo.FullPath, sha)
                 .GetResultAsync()
                 .ConfigureAwait(false);
@@ -215,7 +240,8 @@ namespace SourceGit.ViewModels
 
         public void OpenChangeInMergeTool(Models.Change c)
         {
-            new Commands.DiffTool(_repo.FullPath, new Models.DiffOption(_commit, c)).Open();
+            if (_repo.IsLocal)
+                new Commands.DiffTool(_repo.FullPath, new Models.DiffOption(_commit, c)).Open();
         }
 
         public async Task SaveChangesAsPatchAsync(List<Models.Change> changes, string saveTo)
@@ -223,12 +249,10 @@ namespace SourceGit.ViewModels
             if (_commit == null)
                 return;
 
-            var succ = await Commands.SaveChangesAsPatch.ProcessRevisionCompareChangesAsync(
-                _repo.FullPath,
-                changes,
-                _commit.FirstParentToCompare,
-                _commit.SHA,
-                saveTo);
+            var succ = _repo.IsLocal
+                ? await Commands.SaveChangesAsPatch.ProcessRevisionCompareChangesAsync(
+                    _repo.FullPath, changes, _commit.FirstParentToCompare, _commit.SHA, saveTo)
+                : await RemoteMedia.SavePatchAsync(_repo, changes, _commit.Parents.Count > 0 ? _commit.Parents[0] : null, _commit.SHA, saveTo);
 
             if (succ)
                 _repo.SendNotification(App.Text("SaveAsPatchSuccess"));
@@ -236,6 +260,8 @@ namespace SourceGit.ViewModels
 
         public async Task ResetToThisRevisionAsync(string path)
         {
+            if (!_repo.IsLocal)
+                return;
             var c = _changes?.Find(x => x.Path.Equals(path, StringComparison.Ordinal));
             if (c != null)
             {
@@ -250,6 +276,8 @@ namespace SourceGit.ViewModels
 
         public async Task ResetToThisRevisionAsync(Models.Change change)
         {
+            if (!_repo.IsLocal)
+                return;
             var log = _repo.CreateLog($"Reset File to '{_commit.SHA}'");
 
             if (change.Index == Models.ChangeState.Deleted)
@@ -284,6 +312,8 @@ namespace SourceGit.ViewModels
 
         public async Task ResetToParentRevisionAsync(Models.Change change)
         {
+            if (!_repo.IsLocal)
+                return;
             var log = _repo.CreateLog($"Reset File to '{_commit.SHA}~1'");
 
             if (change.Index == Models.ChangeState.Added)
@@ -318,6 +348,8 @@ namespace SourceGit.ViewModels
 
         public async Task ResetMultipleToThisRevisionAsync(List<Models.Change> changes)
         {
+            if (!_repo.IsLocal)
+                return;
             var checkouts = new List<string>();
             var removes = new List<string>();
 
@@ -360,6 +392,8 @@ namespace SourceGit.ViewModels
 
         public async Task ResetMultipleToParentRevisionAsync(List<Models.Change> changes)
         {
+            if (!_repo.IsLocal)
+                return;
             var checkouts = new List<string>();
             var removes = new List<string>();
 
@@ -405,6 +439,8 @@ namespace SourceGit.ViewModels
             if (_repo.Remote is { } remote)
             {
                 var objects = new List<Models.Object>();
+                if (_commit == null || remote.Workspace != _repo)
+                    return objects;
                 var commit = _commit;
                 await remote.ReadAsync(async () =>
                 {
@@ -446,6 +482,8 @@ namespace SourceGit.ViewModels
             {
                 var commit = _commit;
                 ViewRevisionFileContent = null;
+                if (commit == null || remote.Workspace != _repo)
+                    return;
                 if (obj.Type == Models.ObjectType.Commit)
                 {
                     await remote.ReadAsync(async () =>
@@ -459,9 +497,9 @@ namespace SourceGit.ViewModels
                 {
                     await remote.ReadAsync(async () =>
                     {
-                        var blob = await remote.CallAsync("history.blob", new Contracts.Query { Right = commit.SHA, Path = obj.Path });
+                        var content = await RemoteMedia.RevisionAsync(remote, obj.Path, commit.SHA);
                         if (_commit == commit && ViewRevisionFilePath == obj.Path)
-                            ViewRevisionFileContent = new Models.RevisionTextFile { FileName = obj.Path, Content = blob.Text };
+                            ViewRevisionFileContent = content;
                     });
                 }
                 return;
@@ -486,6 +524,8 @@ namespace SourceGit.ViewModels
 
         public async Task OpenRevisionFileAsync(string file, Models.ExternalTool tool)
         {
+            if (!_repo.IsLocal)
+                return;
             var fullPath = Native.OS.GetAbsPath(_repo.FullPath, file);
             var fileName = Path.GetFileNameWithoutExtension(fullPath) ?? "";
             var fileExt = Path.GetExtension(fullPath) ?? "";
@@ -503,6 +543,11 @@ namespace SourceGit.ViewModels
 
         public async Task SaveRevisionFileAsync(Models.Object file, string saveTo)
         {
+            if (!_repo.IsLocal)
+            {
+                await RemoteMedia.SaveAsync(_repo, new() { Path = file.Path, Right = _commit.SHA }, saveTo);
+                return;
+            }
             await Commands.SaveRevisionFile
                 .RunAsync(_repo.FullPath, _commit.SHA, file.Path, saveTo)
                 .ConfigureAwait(false);
@@ -536,12 +581,29 @@ namespace SourceGit.ViewModels
                 Changes = [];
                 VisibleChanges = [];
                 ChangeSelection = new(null);
+                if (remote.Workspace != _repo)
+                    return;
+                if (remote.CanWrite && remote.AllowNetwork)
+                {
+                    _ = remote.ReadAsync(async () =>
+                    {
+                        var reply = await remote.CallAsync("media.signature", new() { Right = commit.SHA });
+                        if (_commit == commit && reply.Signature is { Status.Length: 1 } signature && signature.Status != "N")
+                            SignInfo = new Models.CommitSignInfo
+                            {
+                                VerifyResult = signature.Status[0],
+                                Signer = signature.Signer,
+                                Key = signature.Key,
+                            };
+                    });
+                }
                 _ = remote.ReadAsync(async () =>
                 {
                     var message = await remote.CallAsync("history.detail", new Contracts.Query { Right = commit.SHA });
                     if (_commit != commit)
                         return;
-                    FullMessage = new Models.CommitFullMessage { Message = message.Text.TrimEnd() };
+                    var text = message.Text.TrimEnd();
+                    FullMessage = new Models.CommitFullMessage { Message = text, Inlines = await ParseInlinesInMessageAsync(text) };
                     var changes = await remote.CompareAsync(commit.Parents.Count > 0 ? commit.Parents[0] : null, commit.SHA);
                     if (_commit != commit)
                         return;
@@ -621,7 +683,8 @@ namespace SourceGit.ViewModels
 
         private void UpdateDetails()
         {
-            if (ActiveTabIndex == 1 && _changeSelection is { Count: 1, HasFolder: false })
+            if (ActiveTabIndex == 1 && _changeSelection is { Count: 1, HasFolder: false } &&
+                (_repo.IsLocal || _repo.Remote.Workspace == _repo))
             {
                 var change = _changeSelection.Changes[0];
                 DiffContext = _repo.IsLocal
@@ -663,7 +726,9 @@ namespace SourceGit.ViewModels
                     continue;
 
                 var sha = match.Groups[1].Value;
-                var isCommitSHA = await new Commands.IsCommitSHA(_repo.FullPath, sha).GetResultAsync().ConfigureAwait(false);
+                var isCommitSHA = _repo.IsLocal
+                    ? await new Commands.IsCommitSHA(_repo.FullPath, sha).GetResultAsync().ConfigureAwait(false)
+                    : _repo.Histories.Commits.Exists(c => c.SHA.StartsWith(sha, StringComparison.OrdinalIgnoreCase));
                 if (isCommitSHA)
                     inlines.Add(new Models.InlineElement(Models.InlineElementType.CommitSHA, start, len, sha));
             }
@@ -708,7 +773,7 @@ namespace SourceGit.ViewModels
             {
                 if (_revisionFiles == null)
                 {
-                    if (_requestingRevisionFiles)
+                    if (_requestingRevisionFiles || Commit == null || (!_repo.IsLocal && _repo.Remote.Workspace != _repo))
                         return;
 
                     var sha = Commit.SHA;

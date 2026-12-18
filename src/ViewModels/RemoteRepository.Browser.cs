@@ -143,6 +143,56 @@ namespace SourceGit.ViewModels
             MoreFolders = result.More;
         }
 
+        [ObservableProperty] public partial string CloneSource { get; set; }
+        [ObservableProperty] public partial string CloneFolder { get; set; }
+        [ObservableProperty] public partial bool CloneRecursively { get; set; }
+        [ObservableProperty] public partial bool CreateBare { get; set; }
+
+        public void InitRepository() => CreateOnServer(false);
+
+        public void CloneRepository() => CreateOnServer(true);
+
+        private async void CreateOnServer(bool clone)
+        {
+            if (!Browsing || Busy || !AllowWrites || clone && !AllowNetwork)
+                return;
+            var session = _session;
+            string created = null;
+            await RunAsync(async () =>
+            {
+                var plan = await CallAsync("server.plan", new()
+                {
+                    Action = clone ? "clone" : "init",
+                    Path = SelectedPath,
+                    Url = clone ? CloneSource : null,
+                    Target = clone ? CloneFolder : null,
+                    Bare = CreateBare,
+                    Recursive = !CreateBare && clone && CloneRecursively,
+                    Write = AllowWrites,
+                    Network = AllowNetwork,
+                });
+                if (!await App.AskConfirmAsync(session.Label + "\n\n" + plan.Text) || session != _session)
+                    return;
+                Writing = true;
+                try
+                {
+                    created = (await CallAsync("server.create", new() { Ticket = plan.Ticket })).Root;
+                }
+                finally
+                {
+                    Writing = false;
+                }
+            });
+            if (created != null && session == _session)
+            {
+                SelectedFolder = null;
+                Root = created;
+                CloneSource = CloneFolder = null;
+                CreateBare = CloneRecursively = false;
+                OpenRepository();
+            }
+        }
+
         public void OpenRepository()
         {
             if (!Browsing || Busy)
@@ -156,12 +206,24 @@ namespace SourceGit.ViewModels
 
             _ = RunAsync(async () =>
             {
-                var repo = await CallAsync("repo.open", new Query
+                var request = new Query
                 {
                     Path = path,
                     Write = AllowWrites,
                     Network = AllowWrites && AllowNetwork,
-                });
+                };
+                Reply repo;
+                try
+                {
+                    repo = await CallAsync("repo.open", request);
+                }
+                catch (RepositoryException e) when (Models.SafeDirectories.IsUntrustedRepository(e.Message))
+                {
+                    var session = _session;
+                    if (session == null || !await App.AskConfirmAsync(App.Text("RemoteSSH.TrustPrompt", session.Label, path)) || session != _session)
+                        return;
+                    repo = await CallAsync("repo.open", request with { TrustDirectory = true });
+                }
                 _repoId = repo.RepoId;
                 try
                 {
@@ -194,13 +256,15 @@ namespace SourceGit.ViewModels
             CanWrite = repo.Capabilities.Contains("write") && _unresolved == null;
             Location = $"{_session.Label}   ·   {Root}";
             _node.Name = $"SSH · {_session.Label} / {Root[(Root.LastIndexOf('/') + 1)..]}";
-            Workspace = new Repository(this);
+            Workspace = new Repository(this, repo.Bare);
             Workspace.WorkingCopy.CommitMessage = _draft ?? string.Empty;
             Update(repo);
             Connected = true;
             Folders.Clear();
             _timer.Start();
-            await LoadHistoryAsync(false);
+            await Workspace.LoadOptionsAsync();
+            if (Connected)
+                await LoadHistoryAsync(false);
         }
 
         private string _directory;

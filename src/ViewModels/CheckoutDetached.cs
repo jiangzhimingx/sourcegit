@@ -44,6 +44,18 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "ref-detach",
+                    Right = _revision,
+                    Ref = new()
+                    {
+                        AutoStash = DealWithLocalChanges == Models.DealWithLocalChanges.StashAndReapply,
+                        DiscardChanges = DealWithLocalChanges == Models.DealWithLocalChanges.Discard,
+                    },
+                });
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = $"Checkout Commit '{_revision}' ...";
 

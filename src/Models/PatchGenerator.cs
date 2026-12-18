@@ -63,7 +63,20 @@ namespace SourceGit.Models
             if (_selection == null)
                 return;
 
-            using var writer = CreateWriter(saveTo, revert);
+            using var file = File.Create(saveTo);
+            Generate(file, revert);
+        }
+
+        public string GenerateText()
+        {
+            using var stream = new MemoryStream();
+            Generate(stream, false);
+            return System.Text.Encoding.UTF8.GetString(stream.ToArray());
+        }
+
+        private void Generate(Stream stream, bool revert)
+        {
+            using var writer = CreateWriter(stream, revert);
 
             if (_isCombined)
                 GenerateCombined(writer, revert);
@@ -261,9 +274,9 @@ namespace SourceGit.Models
                 Append(writer, ' ', tail);
         }
 
-        private StreamWriter CreateWriter(string saveTo, bool revert)
+        private StreamWriter CreateWriter(Stream stream, bool revert)
         {
-            var writer = new StreamWriter(saveTo) { NewLine = "\n" };
+            var writer = new StreamWriter(stream) { NewLine = "\n" };
             writer.WriteLine($"diff --git \"a/{_targetFile}\" \"b/{_targetFile}\"");
 
             if (_diff.OldMode == 0)

@@ -61,7 +61,7 @@ namespace SourceGit.ViewModels
             {
                 if (SetProperty(ref _selectedRemoteBranch, value, true))
                 {
-                    IsSetTrackOptionVisible = !string.IsNullOrEmpty(_selectedRemote.URL)
+                    IsSetTrackOptionVisible = !string.IsNullOrEmpty(_selectedRemote?.URL)
                         && value != null
                         && (value.Head == null || _selectedLocalBranch.Upstream != value.FullName);
                 }
@@ -112,13 +112,16 @@ namespace SourceGit.ViewModels
         public Push(Repository repo, Models.Branch localBranch)
         {
             _repo = repo;
-            CanTerminate = true;
+            if (repo.IsLocal)
+                CanTerminate = true;
 
             // Gather all local branches and find current branch.
             LocalBranches = new List<Models.Branch>();
             Models.Branch current = null;
             foreach (var branch in _repo.Branches)
             {
+                if (!_repo.IsLocal && branch.IsDetachedHead)
+                    continue;
                 if (branch.IsLocal)
                     LocalBranches.Add(branch);
                 if (branch.IsCurrent)
@@ -169,9 +172,25 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
-            using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = $"Push {_selectedLocalBranch.Name} -> {_selectedRemoteBranch.FriendlyName} ...";
+            if (!_repo.IsLocal)
+                return await _repo.Remote.WriteAsync(new()
+                {
+                    Action = "sync-push",
+                    Target = _selectedRemote.Name,
+                    SourceRef = _selectedLocalBranch.FullName,
+                    Destination = $"refs/heads/{_selectedRemoteBranch.Name}",
+                    Track = _isSetTrackOptionVisible && _tracking,
+                    Force = ForcePush,
+                    Sync = new()
+                    {
+                        AllTags = PushAllTags,
+                        CheckSubmodules = IsCheckSubmodulesVisible && CheckSubmodules,
+                        NoVerify = NoVerify,
+                    },
+                });
 
+            using var lockWatcher = _repo.LockWatcher();
             var log = _repo.CreateLog("Push");
             Use(log);
 
@@ -214,7 +233,9 @@ namespace SourceGit.ViewModels
             remotes.AddRange(_repo.Remotes);
 
             // Respect the `branch.<name>.pushRemote` settings.
-            _preferredPushRemote = new Commands.Config(_repo.FullPath).Get($"branch.\"{_selectedLocalBranch.Name}\".pushRemote");
+            _preferredPushRemote = _repo.IsLocal
+                ? new Commands.Config(_repo.FullPath).Get($"branch.\"{_selectedLocalBranch.Name}\".pushRemote")
+                : _repo.GetRemoteTracking(_selectedLocalBranch)?.PushRemote;
             if (!string.IsNullOrEmpty(_preferredPushRemote))
             {
                 var remote = remotes.Find(IsPreferredPushRemote);
@@ -288,7 +309,9 @@ namespace SourceGit.ViewModels
             // Check `branch.<name>.merge` configuration if selected remote comes from an extra `branch.<name>.pushRemote`
             if (!string.IsNullOrEmpty(_preferredPushRemote) && IsPreferredPushRemote(_selectedRemote))
             {
-                var mergeTarget = new Commands.Config(_repo.FullPath).Get($"branch.\"{_selectedLocalBranch.Name}\".merge");
+                var mergeTarget = _repo.IsLocal
+                    ? new Commands.Config(_repo.FullPath).Get($"branch.\"{_selectedLocalBranch.Name}\".merge")
+                    : _repo.GetRemoteTracking(_selectedLocalBranch)?.MergeRef;
                 if (!string.IsNullOrEmpty(mergeTarget))
                 {
                     var cleanName = mergeTarget.StartsWith("refs/heads/", StringComparison.Ordinal) ? mergeTarget.Substring(11) : mergeTarget;

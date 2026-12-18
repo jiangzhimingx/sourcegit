@@ -40,6 +40,19 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "ref-merge-multiple",
+                    Tips = [.. Targets.ConvertAll(x => x is Models.Branch b ? b.Head : ((Models.Commit)x).SHA)],
+                    Ref = new()
+                    {
+                        Names = Targets[0] is Models.Branch ? [.. Targets.ConvertAll(x => ((Models.Branch)x).FullName)] : null,
+                        Mode = Strategy.Arg,
+                        NoCommit = !AutoCommit,
+                    },
+                });
+
             using var lockWatcher = _repo.LockWatcher();
             _repo.ClearCommitMessage();
             ProgressDescription = "Merge head(s) ...";

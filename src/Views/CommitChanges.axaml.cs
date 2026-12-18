@@ -24,7 +24,8 @@ namespace SourceGit.Views
                 return;
 
             if (DataContext is ViewModels.CommitDetail { Repository.IsLocal: false } detail)
-                RemoteMenus.Files(view, selection.Changes, history: detail.Repository, revision: detail.Commit?.SHA);
+                RemoteMenus.Files(view, selection.Changes, history: detail.Repository, revision: detail.Commit?.SHA,
+                    folder: selection.IsSingleFolder ? selection.SingleFolderPath : null, left: detail.Commit?.Parents.Count > 0 ? detail.Commit.Parents[0] : null);
             else if (selection.IsSingleFolder)
                 CreateChangeContextMenuByFolder(selection.SingleFolderPath, selection.Changes)?.Open(view);
             else if (selection.Changes.Count > 1)

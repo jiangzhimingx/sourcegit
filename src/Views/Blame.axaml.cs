@@ -74,7 +74,7 @@ namespace SourceGit.Views
                             continue;
 
                         var shaLink = new FormattedText(
-                            info.CommitSHA,
+                            info.CommitSHA.Length > 10 ? info.CommitSHA[..10] : info.CommitSHA,
                             CultureInfo.CurrentCulture,
                             FlowDirection.LeftToRight,
                             typeface,
@@ -129,7 +129,7 @@ namespace SourceGit.Views
 
                         var x = 0.0;
                         var shaLink = new FormattedText(
-                            info.CommitSHA,
+                            info.CommitSHA.Length > 10 ? info.CommitSHA[..10] : info.CommitSHA,
                             CultureInfo.CurrentCulture,
                             FlowDirection.LeftToRight,
                             typeface,
@@ -165,7 +165,7 @@ namespace SourceGit.Views
                 return new Size(maxWidth, 0);
             }
 
-            protected override void OnPointerMoved(PointerEventArgs e)
+            protected override async void OnPointerMoved(PointerEventArgs e)
             {
                 base.OnPointerMoved(e);
 
@@ -178,12 +178,19 @@ namespace SourceGit.Views
                     if (box.Rect.Contains(pos))
                     {
                         Cursor = Cursor.Parse("Hand");
-                        var msg = blame.GetCommitMessage(box.LineInfo.CommitSHA);
-                        ToolTip.SetTip(this, msg);
+                        var sha = box.LineInfo.CommitSHA;
+                        if (_hover == sha)
+                            return;
+                        _hover = sha;
+                        ToolTip.SetTip(this, null);
+                        var msg = await blame.GetCommitMessageAsync(sha);
+                        if (_hover == sha && DataContext == blame)
+                            ToolTip.SetTip(this, msg);
                         return;
                     }
                 }
 
+                _hover = null;
                 Cursor = Cursor.Default;
                 ToolTip.SetTip(this, null);
             }
@@ -210,6 +217,7 @@ namespace SourceGit.Views
             private record HitBox(Rect Rect, Models.BlameLineInfo LineInfo);
 
             private readonly BlameTextEditor _editor = null;
+            private string _hover;
             private List<HitBox> _shaHitBoxes = [];
         }
 
@@ -253,7 +261,7 @@ namespace SourceGit.Views
                     return;
 
                 var highlight = _owner._highlight;
-                if (string.IsNullOrEmpty(highlight))
+                if (string.IsNullOrEmpty(highlight) || _owner.BlameData == null)
                     return;
 
                 var color = (Color)_owner.FindResource("SystemAccentColor")!;

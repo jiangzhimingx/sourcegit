@@ -7,9 +7,9 @@ using Avalonia.Controls;
 namespace SourceGit.Views
 {
     // Keep local filesystem and process actions out of SSH context menus.
-    internal static class RemoteMenus
+    internal static partial class RemoteMenus
     {
-        private static void Add(ContextMenu menu, string title, Action action, bool enabled = true)
+        private static void Add(ItemsControl menu, string title, Action action, bool enabled = true)
         {
             var item = new MenuItem { Header = title, IsEnabled = enabled };
             item.Click += (_, e) =>
@@ -34,15 +34,22 @@ namespace SourceGit.Views
                 if (head != null && head.SHA != commit.SHA)
                     Add(menu, App.Text("CommitCM.CompareWithHead"), () => repo.Histories.Compare(commit, head));
                 menu.Items.Add(new Separator());
-                Add(menu, App.Text("CommitCM.CherryPick"), () => remote.RequestAction("cherry-pick", commit.SHA), remote.CanWrite);
-                Add(menu, App.Text("CommitCM.Revert"), () => remote.RequestAction("revert", commit.SHA), remote.CanWrite);
-                menu.Items.Add(new Separator());
+                PublishCommit(menu, repo, commit.SHA);
+                CommitTools(menu, owner, repo, commit);
             }
             else if (commits.Count > 1)
             {
                 Add(menu, App.Text("RemoteSSH.CompareWith", commits[0].SHA[..10], commits[^1].SHA[..10]),
                     () => repo.Histories.Compare(commits[0], commits[^1]));
             }
+            Add(menu, App.Text("CommitCM.SaveAsPatch"), () => _ = remote.ReadAsync(async () =>
+            {
+                var path = await ChoosePatchDestinationAsync(owner);
+                if (path != null && await ViewModels.RemoteMedia.SavePatchAsync(repo, "tool.patch",
+                    new() { Tips = commits.Select(c => c.SHA).Reverse().ToArray() }, path))
+                    repo.SendNotification(App.Text("SaveAsPatchSuccess"));
+            }));
+            Revisions(menu, owner, repo, commits);
             Add(menu, App.Text("CommitCM.CopySHA"), () => _ = owner.CopyTextAsync(string.Join('\n', commits.Select(x => x.SHA))));
             Add(menu, App.Text("CommitCM.CopySubject"), () => _ = owner.CopyTextAsync(string.Join('\n', commits.Select(x => x.Subject))));
             menu.Open(owner);
@@ -53,12 +60,13 @@ namespace SourceGit.Views
             var menu = new ContextMenu();
             var remote = repo.Remote;
             var branch = repo.Branches.Find(x => x.FullName == fullName);
-            if (checkout && branch != null)
-            {
-                var attached = !string.IsNullOrEmpty(branch.WorktreePath);
-                Add(menu, App.Text(attached ? "BranchCM.SwitchToWorktree" : "BranchCM.Checkout", name),
-                    () => _ = repo.CheckoutBranchAsync(branch), attached || remote.CanWrite);
-            }
+            Refs(menu, owner, repo, name, fullName, sha, checkout);
+            Publish(menu, repo, fullName, sha);
+            Archive(menu, owner, remote, sha);
+            if (branch != null)
+                Custom(menu, repo, Models.CustomActionScope.Branch, branch);
+            else if (repo.Tags.Find(t => t.SHA == sha && t.Name == name) is { } tag)
+                Custom(menu, repo, Models.CustomActionScope.Tag, tag);
             if (branch != null && !branch.IsCurrent && string.IsNullOrEmpty(branch.WorktreePath))
             {
                 Add(menu, App.Text("BranchCM.CheckoutAsWorktree", name), () =>
@@ -68,32 +76,24 @@ namespace SourceGit.Views
                             new ViewModels.CheckoutRemoteBranchAsWorktree(repo, branch));
                 }, remote.CanWrite);
             }
-            if (repo.CurrentBranch is { } current && current.Head != sha)
-            {
-                Add(menu, App.Text("BranchCM.Merge", name, current.Name), () => remote.RequestAction("merge", fullName), remote.CanWrite);
-                Add(menu, App.Text("BranchCM.Rebase", current.Name, name), () => remote.RequestAction("rebase", fullName), remote.CanWrite);
-            }
             Add(menu, App.Text("CommitCM.CopySHA"), () => _ = owner.CopyTextAsync(sha));
             menu.Open(owner);
         }
 
         internal static void Fetch(Control owner, ViewModels.RemoteRepository remote, string name)
         {
-            var menu = new ContextMenu();
-            Add(menu, App.Text("Fetch"), () => remote.RequestAction("fetch", name), remote.CanSync);
-            menu.Open(owner);
+            Sync(owner, remote, name);
         }
 
         internal static void Stash(Control owner, ViewModels.RemoteRepository remote, Models.Stash stash)
         {
             var menu = new ContextMenu();
-            Add(menu, App.Text("StashCM.Apply"), () => remote.RequestAction("stash-apply", stash.Name), remote.CanWrite);
-            Add(menu, "git stash pop", () => remote.RequestAction("stash-pop", stash.Name), remote.CanWrite);
+            StashOptions(menu, remote, stash, owner);
             Add(menu, App.Text("StashCM.CopyMessage"), () => _ = owner.CopyTextAsync(stash.Message));
             menu.Open(owner);
         }
 
-        internal static void Files(Control owner, List<Models.Change> changes, ViewModels.RemoteRepository remote = null, bool staged = false, ViewModels.Repository history = null, string revision = null)
+        internal static void Files(Control owner, List<Models.Change> changes, ViewModels.RemoteRepository remote = null, bool staged = false, ViewModels.Repository history = null, string revision = null, string folder = null, string left = null)
         {
             var menu = new ContextMenu();
             if (remote != null)
@@ -101,18 +101,34 @@ namespace SourceGit.Views
                 var label = changes.Count == 1 && changes[0].IsConflicted ? "RemoteSSH.Resolve" :
                     staged ? "FileCM.Unstage" : "FileCM.Stage";
                 Add(menu, App.Text(label), () => remote.StageFiles(changes, staged), remote.CanWrite);
-                if (changes.Count == 1 && changes[0].WorkTree != Models.ChangeState.Untracked &&
-                    changes[0].Index != Models.ChangeState.Added && remote.Workspace.WorkingCopy.DetailContext is ViewModels.DiffContext diff)
-                    Add(menu, App.Text("Blame"), () => diff.LoadRemote(true));
+                Index(menu, owner, remote, changes, staged);
+                Conflicts(menu, owner, remote, changes);
+                Add(menu, App.Text("FileCM.Stash"), () =>
+                {
+                    if (remote.Workspace.CanManageLayout())
+                        remote.Workspace.ShowPopup(new ViewModels.StashChanges(remote.Workspace, changes));
+                }, remote.CanWrite && !remote.Workspace.WorkingCopy.UseAmend);
             }
             history ??= remote?.Workspace;
+            if (history?.Remote != null && changes.Count == 1 && folder == null)
+                LfsFile(menu, history, changes[0]);
+            if (history != null && changes.Count == 1 && folder == null)
+                Custom(menu, history, Models.CustomActionScope.File, new Models.CustomActionTargetFile(changes[0].Path,
+                    string.IsNullOrEmpty(revision) ? null : new Models.Commit { SHA = revision }));
+            if (history != null && folder != null)
+                Add(menu, App.Text("DirHistories"), () => owner.ShowWindow(new ViewModels.DirHistories(history, folder, revision)));
+            if (history != null)
+                Media(menu, owner, history, changes, revision, staged, left);
             if (history != null && changes.Count == 1 && changes[0].WorkTree != Models.ChangeState.Untracked)
             {
                 var path = changes[0].Path;
-                Add(menu, App.Text("Submodule.Histories"), () => owner.ShowWindow(new ViewModels.FileHistories(history, path, revision)));
+                Add(menu, App.Text("Submodule.Histories"), () => owner.ShowWindow(new ViewModels.FileHistories(history, path, string.IsNullOrEmpty(revision) ? null : revision)));
                 if (history.Submodules.Exists(m => m.Path == path && m.Status != Models.SubmoduleStatus.NotInited))
                     Add(menu, App.Text("Submodule.Open"), () => history.OpenSubmodule(path));
             }
+            if (history != null)
+                Add(menu, App.Text("CopyFullPath"), () => _ = owner.CopyTextAsync(folder != null ? history.GetDisplayPath(folder) :
+                    string.Join('\n', changes.Select(c => history.GetDisplayPath(c.Path)))));
             Add(menu, App.Text("CopyPath"), () => _ = owner.CopyTextAsync(string.Join('\n', changes.Select(c => c.Path))));
             menu.Open(owner);
         }

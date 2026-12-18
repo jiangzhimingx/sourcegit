@@ -38,6 +38,15 @@ namespace SourceGit.ViewModels
                 return true;
             }
 
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "ref-description",
+                    SourceRef = Target.FullName,
+                    Right = Target.Head,
+                    Message = trimmed,
+                });
+
             var log = _repo.CreateLog("Edit Branch Description");
             Use(log);
 

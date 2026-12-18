@@ -63,6 +63,13 @@ namespace SourceGit.ViewModels
             LoadStatistics();
         }
 
+        internal Statistics(Repository repo)
+        {
+            _ssh = repo;
+            Branches = [_selectedBranch, .. repo.Branches];
+            LoadStatistics();
+        }
+
         public void ChangeAuthor(Models.StatisticsAuthor author)
         {
             if (SelectedReport == null || author == _selectedAuthor)
@@ -87,6 +94,48 @@ namespace SourceGit.ViewModels
 
         private void LoadStatistics()
         {
+            if (_ssh != null)
+            {
+                if (_ssh.Remote.Workspace != _ssh || _selectedBranch == null)
+                    return;
+                IsLoading = true;
+                var version = ++_version;
+                var right = string.IsNullOrEmpty(_selectedBranch.FullName) ? null : _selectedBranch.Head;
+                _ = _ssh.Remote.ReadAsync(async () =>
+                {
+                    try
+                    {
+                        var data = new Models.Statistics();
+                        int offset = 0;
+                        while (_ssh.Remote.Workspace == _ssh && version == _version)
+                        {
+                            var reply = await _ssh.Remote.CallAsync("media.activity", new() { Right = right, Offset = offset });
+                            if (version != _version)
+                                return;
+                            await Task.Run(() =>
+                            {
+                                foreach (var entry in reply.Activity)
+                                    data.AddCommit($"{entry.Author}±{entry.Email}", entry.Time);
+                            });
+                            offset += reply.Activity.Count;
+                            if (!reply.More || reply.Activity.Count == 0 || offset >= 200000)
+                                break;
+                        }
+                        if (version == _version && _ssh.Remote.Workspace == _ssh)
+                        {
+                            data.Complete();
+                            _data = data;
+                            RefreshReport();
+                        }
+                    }
+                    finally
+                    {
+                        if (version == _version)
+                            IsLoading = false;
+                    }
+                });
+                return;
+            }
             IsLoading = true;
 
             Task.Run(async () =>
@@ -119,6 +168,8 @@ namespace SourceGit.ViewModels
             Samples = SelectedReport.GetSamples(null);
         }
 
+        private readonly Repository _ssh;
+        private int _version;
         private string _repo = null;
         private bool _isLoading = true;
         private List<Models.Branch> _branches = new List<Models.Branch>();

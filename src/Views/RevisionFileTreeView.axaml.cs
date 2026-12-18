@@ -373,7 +373,19 @@ namespace SourceGit.Views
             {
                 if (!repo.IsLocal)
                 {
-                    RemoteMenus.Files(grid, [new Models.Change { Path = obj.Path }], history: obj.Type == Models.ObjectType.Tree ? null : repo, revision: commit.SHA);
+                    if (obj.Type == Models.ObjectType.Tree)
+                    {
+                        var folderMenu = new ContextMenu();
+                        var history = new MenuItem { Header = App.Text("DirHistories") };
+                        history.Click += (_, _) => this.ShowWindow(new ViewModels.DirHistories(repo, obj.Path, commit.SHA));
+                        folderMenu.Items.Add(history);
+                        var copy = new MenuItem { Header = App.Text("CopyPath") };
+                        copy.Click += async (_, _) => await this.CopyTextAsync(obj.Path);
+                        folderMenu.Items.Add(copy);
+                        folderMenu.Open(grid);
+                    }
+                    else
+                        RemoteMenus.Files(grid, [new Models.Change { Path = obj.Path }], history: repo, revision: commit.SHA);
                     e.Handled = true;
                     return;
                 }

@@ -157,7 +157,7 @@ namespace SourceGit.Views
         {
             if (DataContext is ViewModels.Repository repo)
             {
-                await this.ShowDialogAsync(new ViewModels.Statistics(repo.FullPath));
+                await this.ShowDialogAsync(repo.IsLocal ? new ViewModels.Statistics(repo.FullPath) : new ViewModels.Statistics(repo));
                 e.Handled = true;
             }
         }
@@ -247,7 +247,7 @@ namespace SourceGit.Views
                     startFeature.Header = App.Text("GitFlow.StartFeature");
                     startFeature.Click += (_, e) =>
                     {
-                        if (repo.CanCreatePopup())
+                        if (repo.CanManageLayout())
                             repo.ShowPopup(new ViewModels.GitFlowStart(repo, Models.GitFlowBranchType.Feature));
                         e.Handled = true;
                     };
@@ -256,7 +256,7 @@ namespace SourceGit.Views
                     startRelease.Header = App.Text("GitFlow.StartRelease");
                     startRelease.Click += (_, e) =>
                     {
-                        if (repo.CanCreatePopup())
+                        if (repo.CanManageLayout())
                             repo.ShowPopup(new ViewModels.GitFlowStart(repo, Models.GitFlowBranchType.Release));
                         e.Handled = true;
                     };
@@ -265,7 +265,7 @@ namespace SourceGit.Views
                     startHotfix.Header = App.Text("GitFlow.StartHotfix");
                     startHotfix.Click += (_, e) =>
                     {
-                        if (repo.CanCreatePopup())
+                        if (repo.CanManageLayout())
                             repo.ShowPopup(new ViewModels.GitFlowStart(repo, Models.GitFlowBranchType.Hotfix));
                         e.Handled = true;
                     };
@@ -282,7 +282,7 @@ namespace SourceGit.Views
                         finish.Icon = this.CreateMenuIcon("Icons.GitFlow.Finish");
                         finish.Click += (_, e) =>
                         {
-                            if (repo.CanCreatePopup())
+                            if (repo.CanManageLayout())
                                 repo.ShowPopup(new ViewModels.GitFlowFinish(repo, repo.CurrentBranch, type));
                             e.Handled = true;
                         };
@@ -299,7 +299,7 @@ namespace SourceGit.Views
                     {
                         if (repo.CurrentBranch == null)
                             repo.SendNotification("Git flow init failed: No branch found!!!", true);
-                        else if (repo.CanCreatePopup())
+                        else if (repo.CanManageLayout())
                             repo.ShowPopup(new ViewModels.InitGitFlow(repo));
 
                         e.Handled = true;
@@ -317,6 +317,11 @@ namespace SourceGit.Views
         {
             if (DataContext is ViewModels.Repository repo && sender is Control control)
             {
+                if (!repo.IsLocal)
+                {
+                    RemoteMenus.Lfs(control, repo);
+                    return;
+                }
                 var menu = new ContextMenu();
                 menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
 
@@ -455,7 +460,7 @@ namespace SourceGit.Views
         private async void StartBisect(object sender, RoutedEventArgs e)
         {
             if (DataContext is ViewModels.Repository { IsBisectCommandRunning: false, InProgressContext: null } repo &&
-                repo.CanCreatePopup())
+                repo.CanManageLayout())
             {
                 if (repo.LocalChangesCount > 0)
                     repo.SendNotification("You have un-committed local changes. Please discard or stash them first.", true);

@@ -46,6 +46,15 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "ref-stash-branch",
+                    Target = Target.Name,
+                    Right = Target.SHA,
+                    Destination = _branchName,
+                });
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = "Checkout branch from stash...";
 

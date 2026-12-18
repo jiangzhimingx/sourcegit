@@ -17,7 +17,7 @@ namespace SourceGit.Views
         {
             base.OnClosing(e);
 
-            if (!Design.IsDesignMode && DataContext is ViewModels.RepositoryConfigure configure)
+            if (!Design.IsDesignMode && DataContext is ViewModels.RepositoryConfigure { IsLocal: true } configure)
                 await configure.SaveAsync();
         }
 

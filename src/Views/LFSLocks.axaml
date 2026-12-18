@@ -14,7 +14,7 @@
                     Title="{DynamicResource Text.GitLFS.Locks.Title}"
                     Width="600" Height="400"
                     WindowStartupLocation="CenterOwner">
-  <Grid RowDefinitions="Auto,*,40">
+  <Grid RowDefinitions="Auto,*,Auto,40">
     <!-- TitleBar -->
     <Grid Grid.Row="0" Height="28" IsVisible="{Binding !#ThisControl.UseSystemWindowFrame}">
       <Border Background="{DynamicResource Brush.TitleBar}"
@@ -101,8 +101,11 @@
                      IsVisible="{Binding IsLoading}"/>
     </Grid>
 
+    <TextBlock Grid.Row="2" Margin="8,4,8,0" Text="{Binding Error}" TextWrapping="Wrap"
+               IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+
     <!-- Filter and Unlock All -->
-    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="8,6">
+    <Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="8,6">
       <CheckBox Grid.Column="0"
                 Content="{DynamicResource Text.GitLFS.Locks.OnlyMine}"
                 IsChecked="{Binding ShowOnlyMyLocks, Mode=TwoWay}"

@@ -23,14 +23,23 @@ namespace SourceGit.ViewModels
 
             Local = local;
             Upstream = upstream;
-            CanTerminate = true;
+            if (repo.IsLocal)
+                CanTerminate = true;
         }
 
         public override async Task<bool> Sure()
         {
-            using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = "Fast-Forward ...";
+            if (!_repo.IsLocal)
+                return await _repo.Remote.WriteAsync(new()
+                {
+                    Action = "sync-fetch-into",
+                    Target = Upstream.Remote,
+                    SourceRef = Upstream.FullName,
+                    Destination = Local.FullName,
+                });
 
+            using var lockWatcher = _repo.LockWatcher();
             var log = _repo.CreateLog($"Fetch Into '{Local.FriendlyName}'");
             Use(log);
 

@@ -29,7 +29,10 @@ namespace SourceGit.ViewModels
         {
             if (ctx.ObjectInstance is SetPushURL set)
             {
-                if (!string.IsNullOrEmpty(url) && !Models.Remote.IsValidURL(url))
+                if (!set._repo.IsLocal && (url == set._remote.URL || url == set._remote.PushURL))
+                    return ValidationResult.Success;
+                if (!string.IsNullOrEmpty(url) &&
+                    !(set._repo.IsLocal ? Models.Remote.IsValidURL(url) : Contracts.RemoteInfo.IsSupportedUrl(url)))
                     return new ValidationResult("Bad remote URL format!!!");
             }
 
@@ -41,9 +44,23 @@ namespace SourceGit.ViewModels
             if (_remote.PushURL == _pushURL)
                 return true;
 
-            using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = $"Set PushURL for '{_remote.Name}' ...";
+            if (!_repo.IsLocal)
+            {
+                var reset = string.IsNullOrEmpty(_pushURL) || _pushURL == _remote.URL;
+                if (reset && string.IsNullOrEmpty(_remote.PushURL))
+                    return true;
 
+                return await _repo.Remote.WriteAsync(new()
+                {
+                    Action = "sync-set-push-url",
+                    Target = _remote.Name,
+                    Url = reset ? null : _pushURL,
+                    Sync = new() { ResetPushUrl = reset },
+                });
+            }
+
+            using var lockWatcher = _repo.LockWatcher();
             var succ = false;
             if (string.IsNullOrEmpty(_pushURL))
             {

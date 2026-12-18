@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 
@@ -123,6 +124,12 @@ namespace SourceGit.ViewModels
                         ResetAuthor = false;
                     }
 
+                    if (_repo.Remote != null)
+                    {
+                        _remoteAmend = null;
+                        if (value)
+                            _ = RefreshAmendAsync();
+                    }
                     Staged = GetStagedChanges(_cached);
                     VisibleStaged = GetVisibleChanges(_staged);
                     SelectedStaged = new(null);
@@ -486,13 +493,13 @@ namespace SourceGit.ViewModels
 
         public void DiscardAllChanges()
         {
-            if (_repo.CanCreatePopup())
+            if (_repo.CanManageLayout())
                 _repo.ShowPopup(new Discard(_repo));
         }
 
         public void Discard(List<Models.Change> changes, Models.Change next)
         {
-            if (_repo.CanCreatePopup())
+            if (_repo.CanManageLayout())
                 _repo.ShowPopup(new Discard(_repo, changes, next));
         }
 
@@ -603,8 +610,63 @@ namespace SourceGit.ViewModels
             new Commands.DiffTool(_repo.FullPath, new Models.DiffOption(change, isUnstaged)).Open();
         }
 
+        internal void SetRemoteProgress(Contracts.Reply info)
+        {
+            InProgressContext = InProgressContext.FromRemote(info);
+            var old = _remoteProgress;
+            _remoteProgress = info.Progress;
+            if (old == _remoteProgress)
+                return;
+            if (old == null && _repo.Remote.Connected)
+            {
+                // Keep an existing draft separate from the operation's message.
+                _beforeRemoteProgress = _commitMessage;
+                SetAutoLoadedCommitMessage(_remoteProgress.Message ?? string.Empty);
+                return;
+            }
+            if (_remoteProgress == null && _beforeRemoteProgress != null)
+            {
+                CommitMessage = _beforeRemoteProgress;
+                _beforeRemoteProgress = null;
+                _autoLoadedCommitMessage = null;
+                return;
+            }
+            if (string.IsNullOrEmpty(_commitMessage) || IsAutoLoadedCommitMessage())
+                SetAutoLoadedCommitMessage(_remoteProgress?.Message ?? string.Empty);
+        }
+
+        private async Task RunRemoteProgressAsync(string action)
+        {
+            var progress = _remoteProgress;
+            if (progress == null || IsCommitting || !_repo.CanEdit)
+                return;
+            IsCommitting = true;
+            try
+            {
+                var edited = action == "continue" && _commitMessage != progress.Message && !string.IsNullOrWhiteSpace(_commitMessage);
+                var success = await _repo.Remote.WriteAsync(new()
+                {
+                    Action = action,
+                    Expected = progress.Fingerprint,
+                    Message = edited ? _commitMessage : null,
+                });
+                if (success && _remoteProgress == progress)
+                    CommitMessage = string.Empty;
+            }
+            finally
+            {
+                IsCommitting = false;
+            }
+        }
+
         public async Task ContinueMergeAsync()
         {
+            if (!_repo.IsLocal)
+            {
+                await RunRemoteProgressAsync("continue");
+                return;
+            }
+
             if (_inProgressContext != null)
             {
                 using var lockWatcher = _repo.LockWatcher();
@@ -629,6 +691,12 @@ namespace SourceGit.ViewModels
 
         public async Task SkipMergeAsync()
         {
+            if (!_repo.IsLocal)
+            {
+                await RunRemoteProgressAsync("skip");
+                return;
+            }
+
             if (_inProgressContext != null)
             {
                 using var lockWatcher = _repo.LockWatcher();
@@ -649,6 +717,12 @@ namespace SourceGit.ViewModels
 
         public async Task AbortMergeAsync()
         {
+            if (!_repo.IsLocal)
+            {
+                await RunRemoteProgressAsync("abort");
+                return;
+            }
+
             if (_inProgressContext != null)
             {
                 using var lockWatcher = _repo.LockWatcher();
@@ -681,17 +755,10 @@ namespace SourceGit.ViewModels
 
         public async Task CommitAsync(bool autoStage, bool autoPush)
         {
-            if (_repo.Remote is { } remote)
-            {
-                if (!autoStage && !autoPush && !string.IsNullOrWhiteSpace(CommitMessage))
-                    remote.Write(new Contracts.Query { Action = UseAmend ? "amend" : "commit", Message = CommitMessage });
-                return;
-            }
-
             if (string.IsNullOrWhiteSpace(_commitMessage))
                 return;
 
-            if (!_repo.CanCreatePopup())
+            if (!_repo.CanManageLayout() || (autoPush && !_repo.CanSync))
             {
                 _repo.SendNotification("Repository has an unfinished job! Please wait!", true);
                 return;
@@ -719,6 +786,7 @@ namespace SourceGit.ViewModels
                     return;
             }
 
+            List<Models.Change> toStage = null;
             if (!_useAmend)
             {
                 if ((!autoStage && _staged.Count == 0) || (autoStage && _cached.Count == 0))
@@ -730,10 +798,44 @@ namespace SourceGit.ViewModels
                     if (rs == Models.ConfirmEmptyCommitResult.StageAllAndCommit)
                         autoStage = true;
                     else if (rs == Models.ConfirmEmptyCommitResult.StageSelectedAndCommit)
-                        await StageChangesAsync(_selectedUnstaged.Changes, null);
+                        toStage = _selectedUnstaged.Changes;
                 }
             }
 
+            if (_repo.Remote is { } remote)
+            {
+                IsCommitting = true;
+                try
+                {
+                    var message = CommitMessage;
+                    if (autoStage)
+                        toStage = _unstaged;
+                    if (toStage is { Count: > 0 } &&
+                        !await remote.WriteAsync(new() { Action = "stage", Paths = toStage.Select(c => c.Path).ToArray() }))
+                        return;
+                    if (!await remote.WriteAsync(new()
+                    {
+                        Action = UseAmend ? "amend" : "commit",
+                        Message = message,
+                        ResetAuthor = _resetAuthor,
+                        SignOff = EnableSignOff,
+                        NoVerify = NoVerifyOnCommit,
+                        AllowEmpty = true,
+                    }))
+                        return;
+                    _repo.UIStates.AddRecentCommitMessage(message);
+                    if (autoPush && remote.CanSync)
+                        await _repo.PushAsync(true);
+                }
+                finally
+                {
+                    IsCommitting = false;
+                }
+                return;
+            }
+
+            if (toStage != null)
+                await StageChangesAsync(toStage, null);
             using var lockWatcher = _repo.LockWatcher();
             IsCommitting = true;
             _repo.UIStates.AddRecentCommitMessage(_commitMessage);
@@ -816,11 +918,30 @@ namespace SourceGit.ViewModels
             return outs;
         }
 
+        internal string AmendParent => _remoteAmend?.Text;
+
+        internal async Task RefreshAmendAsync()
+        {
+            var request = ++_amendRequest;
+            await _repo.Remote.ReadAsync(async () =>
+            {
+                var data = await _repo.Remote.CallAsync("index.amend", new());
+                if (!UseAmend || data.Head != _repo.CurrentBranch?.Head || request != _amendRequest)
+                    return;
+                _remoteAmend = data;
+                SetData(_cached);
+            });
+        }
+
+        private Contracts.Reply _remoteAmend;
+        private int _amendRequest;
+
         private List<Models.Change> GetStagedChanges(List<Models.Change> cached)
         {
-            if (_repo.IsLocal && _useAmend)
+            if (_useAmend)
             {
-                var changes = new Commands.QueryStagedChangesWithAmend(_repo.FullPath).GetResult();
+                var changes = _repo.IsLocal ? new Commands.QueryStagedChangesWithAmend(_repo.FullPath).GetResult() :
+                    _remoteAmend?.Changes.ConvertAll(Repository.ToChange) ?? [];
                 changes.Sort((l, r) => Models.NumericSort.Compare(l.Path, r.Path));
                 return changes;
             }
@@ -929,10 +1050,10 @@ namespace SourceGit.ViewModels
 
             if (change == null)
                 DetailContext = null;
-            else if (_repo.Remote is { } remote)
-                DetailContext = new DiffContext(remote, change, null, null, !isUnstaged);
             else if (change.IsConflicted)
                 DetailContext = new Conflict(_repo, this, change);
+            else if (_repo.Remote is { } remote)
+                DetailContext = new DiffContext(remote, change, null, null, !isUnstaged);
             else
                 DetailContext = new DiffContext(_repo.FullPath, new Models.DiffOption(change, isUnstaged), _detailContext as DiffContext);
         }
@@ -1033,6 +1154,8 @@ namespace SourceGit.ViewModels
         private string _commitMessage = string.Empty;
 
         private bool _hasUnsolvedConflicts = false;
+        private Contracts.ProgressInfo _remoteProgress;
+        private string _beforeRemoteProgress;
         private InProgressContext _inProgressContext = null;
         private string _autoLoadedCommitMessage = null;
     }

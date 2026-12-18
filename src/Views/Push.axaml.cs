@@ -13,7 +13,7 @@ namespace SourceGit.Views
 
         private async void OnPushToNewBranch(object sender, RoutedEventArgs e)
         {
-            if (DataContext is not ViewModels.Push push)
+            if (DataContext is not ViewModels.Push { SelectedRemote: not null } push)
                 return;
 
             var launcher = this.FindAncestorOfType<Launcher>();

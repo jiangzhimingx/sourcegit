@@ -10,6 +10,15 @@ namespace SourceGit.Views
             InitializeComponent();
         }
 
+        private void Launch(ViewModels.OpenFileCommandPalette vm)
+        {
+            var selected = vm.SelectedFile;
+            var owner = TopLevel.GetTopLevel(this) as Window;
+            vm.Launch();
+            if (vm.Workspace?.Remote is { } remote && selected != null && owner != null)
+                RemoteMenus.OpenFile(owner, remote, selected, vm.Workspace.IsBare ? vm.Workspace.CurrentBranch?.Head : null);
+        }
+
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
@@ -19,7 +28,7 @@ namespace SourceGit.Views
 
             if (e.Key == Key.Enter)
             {
-                vm.Launch();
+                Launch(vm);
                 e.Handled = true;
             }
             else if (e.Key == Key.Up)
@@ -55,7 +64,7 @@ namespace SourceGit.Views
         {
             if (DataContext is ViewModels.OpenFileCommandPalette vm)
             {
-                vm.Launch();
+                Launch(vm);
                 e.Handled = true;
             }
         }

@@ -64,6 +64,14 @@ namespace SourceGit.Views
                 };
 
                 var menu = new ContextMenu();
+                if (DataContext is ViewModels.FileHistories { Workspace: { } repo } &&
+                    selected.Count == 1 && selected[0] is Models.FileVersion revision &&
+                    revision.Change.Index != Models.ChangeState.Deleted)
+                {
+                    var save = new MenuItem { Header = App.Text("SaveAs") };
+                    save.Click += (_, _) => RemoteMenus.SaveRemoteFile(this, repo, revision.Path, revision.SHA);
+                    menu.Items.Add(save);
+                }
                 menu.Items.Add(copySHA);
                 menu.Open(listBox);
                 e.Handled = true;

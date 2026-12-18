@@ -622,6 +622,7 @@ namespace SourceGit.Views
             base.OnLoaded(e);
 
             TextArea.Caret.PositionChanged += OnTextAreaCaretPositionChanged;
+            TextArea.SelectionChanged += OnSelectionChanged;
             TextArea.TextView.ContextRequested += OnTextViewContextRequested;
             TextArea.TextView.PointerEntered += OnTextViewPointerChanged;
             TextArea.TextView.PointerMoved += OnTextViewPointerChanged;
@@ -641,6 +642,7 @@ namespace SourceGit.Views
             TextArea.RemoveHandler(KeyDownEvent, OnTextAreaKeyDown);
 
             TextArea.Caret.PositionChanged -= OnTextAreaCaretPositionChanged;
+            TextArea.SelectionChanged -= OnSelectionChanged;
             TextArea.TextView.ContextRequested -= OnTextViewContextRequested;
             TextArea.TextView.PointerEntered -= OnTextViewPointerChanged;
             TextArea.TextView.PointerMoved -= OnTextViewPointerChanged;
@@ -731,6 +733,31 @@ namespace SourceGit.Views
         private void OnTextAreaCaretPositionChanged(object sender, EventArgs e)
         {
             BlockNavigation.UpdateByCaretPosition(TextArea?.Caret?.Line ?? 0);
+        }
+
+        private void OnSelectionChanged(object sender, EventArgs e)
+        {
+            // A shift/arrow selection should enable the same shortcuts as a drag.
+            if (DataContext is not ViewModels.TextDiffContext { Option.CanStageHunks: true })
+                return;
+
+            if (TextArea.Selection.IsEmpty)
+                TrySetChunk(null);
+            else if (TextArea.TextView.VisualLinesValid && TextArea.TextView.VisualLines.Count > 0)
+                UpdateSelectedChunk(0);
+        }
+
+        protected (int Start, int End) SelectedRows(int count)
+        {
+            var selection = TextArea.Selection;
+            var first = selection.StartPosition;
+            var last = selection.EndPosition;
+            if (first.Location > last.Location)
+                (first, last) = (last, first);
+
+            // A selection ending at column one does not include that row.
+            var end = last.Line - (last.Column == 1 && last.Line > first.Line ? 2 : 1);
+            return (Math.Min(first.Line - 1, count - 1), Math.Min(end, count - 1));
         }
 
         private void OnTextViewContextRequested(object sender, ContextRequestedEventArgs e)
@@ -858,9 +885,6 @@ namespace SourceGit.Views
 
         protected void TrySetChunk(ViewModels.TextDiffSelectedChunk chunk)
         {
-            if (chunk != null && DataContext is ViewModels.TextDiffContext { Option.IsRemote: true } ctx &&
-                !ctx.RemoteHunkIndex(chunk).HasValue)
-                chunk = null;
             if (ViewModels.TextDiffSelectedChunk.IsChanged(SelectedChunk, chunk))
                 SelectedChunk = chunk;
         }
@@ -986,16 +1010,7 @@ namespace SourceGit.Views
             if (DataContext is not ViewModels.TextDiffContext { Data: { } diff, Option: { } option } ctx)
                 return;
 
-            var selection = TextArea.Selection;
-            var startPosition = selection.StartPosition;
-            var endPosition = selection.EndPosition;
-
-            if (startPosition.Location > endPosition.Location)
-                (startPosition, endPosition) = (endPosition, startPosition);
-
-            var maxIdx = GetLines().Count - 1;
-            var startIdx = Math.Min(startPosition.Line - 1, maxIdx);
-            var endIdx = Math.Min(endPosition.Line - 1, maxIdx);
+            var (startIdx, endIdx) = SelectedRows(GetLines().Count);
             var isCombined = true;
             if (ctx is ViewModels.TwoSideTextDiff twoSides)
             {
@@ -1010,12 +1025,7 @@ namespace SourceGit.Views
                 return;
             }
 
-            var tmpFile = Path.GetTempFileName();
-            patch.Generate(tmpFile, false);
-
-            var patchText = File.ReadAllText(tmpFile);
-            File.Delete(tmpFile);
-            await this.CopyTextAsync(patchText);
+            await this.CopyTextAsync(patch.GenerateText());
         }
 
         private string _fileName = string.Empty;
@@ -1114,11 +1124,7 @@ namespace SourceGit.Views
             var selection = TextArea.Selection;
             if (!selection.IsEmpty)
             {
-                var startIdx = Math.Min(selection.StartPosition.Line - 1, diff.Lines.Count - 1);
-                var endIdx = Math.Min(selection.EndPosition.Line - 1, diff.Lines.Count - 1);
-
-                if (startIdx > endIdx)
-                    (startIdx, endIdx) = (endIdx, startIdx);
+                var (startIdx, endIdx) = SelectedRows(diff.Lines.Count);
 
                 var hasChanges = false;
                 for (var i = startIdx; i <= endIdx; i++)
@@ -1305,11 +1311,7 @@ namespace SourceGit.Views
             var selection = TextArea.Selection;
             if (!selection.IsEmpty)
             {
-                var startIdx = Math.Min(selection.StartPosition.Line - 1, lines.Count - 1);
-                var endIdx = Math.Min(selection.EndPosition.Line - 1, lines.Count - 1);
-
-                if (startIdx > endIdx)
-                    (startIdx, endIdx) = (endIdx, startIdx);
+                var (startIdx, endIdx) = SelectedRows(lines.Count);
 
                 var hasChanges = false;
                 for (var i = startIdx; i <= endIdx; i++)
@@ -1706,7 +1708,7 @@ namespace SourceGit.Views
             if (option.IsRemote)
             {
                 if (option.IsUnstaged && this.FindAncestorOfType<DiffView>()?.DataContext is ViewModels.DiffContext context)
-                    context.StageRemote(vm);
+                    context.ApplyRemoteLines(vm);
                 return;
             }
 
@@ -1739,7 +1741,7 @@ namespace SourceGit.Views
             if (option.IsRemote)
             {
                 if (!option.IsUnstaged && this.FindAncestorOfType<DiffView>()?.DataContext is ViewModels.DiffContext context)
-                    context.StageRemote(vm);
+                    context.ApplyRemoteLines(vm);
                 return;
             }
 
@@ -1768,6 +1770,13 @@ namespace SourceGit.Views
         {
             if (DataContext is not ViewModels.TextDiffContext { SelectedChunk: { } chunk, Data: { } diff, Option: { } option } vm)
                 return;
+
+            if (option.IsRemote)
+            {
+                if (option.CanDiscard && this.FindAncestorOfType<DiffView>()?.DataContext is ViewModels.DiffContext context)
+                    context.ApplyRemoteLines(vm, true);
+                return;
+            }
 
             if (!option.IsLocalChange || !option.IsUnstaged)
                 return;

@@ -73,7 +73,7 @@ public sealed class RemoteSession : IRepositorySession
         timeout.CancelAfter(method switch
         {
             "session.hello" => TimeSpan.FromSeconds(20),
-            "working.apply" => TimeSpan.FromMinutes(11),
+            "working.apply" or "server.create" => TimeSpan.FromMinutes(11),
             _ => TimeSpan.FromMinutes(3)
         });
         var response = new TaskCompletionSource<Frame>(TaskCreationOptions.RunContinuationsAsynchronously);

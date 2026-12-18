@@ -10,6 +10,12 @@ namespace SourceGit.Models
             get => _size;
         }
 
+        public BinaryFile(byte[] data)
+        {
+            _reader = new MemoryStream(data, false);
+            _size = data.Length;
+        }
+
         public BinaryFile(string file, bool needDeleteFile = false)
         {
             _filePath = file;
@@ -66,7 +72,7 @@ namespace SourceGit.Models
 
         private string _filePath = string.Empty;
         private bool _needDeleteFile = false;
-        private FileStream _reader = null;
+        private Stream _reader = null;
         private long _size = 0;
         private long _readedStart = 0;
         private long _readedEnd = 0;

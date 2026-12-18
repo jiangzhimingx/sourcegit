@@ -185,7 +185,7 @@ namespace SourceGit.Views
             if (DataContext is not ViewModels.InteractiveRebase vm)
                 return;
 
-            var dialog = new CommitMessageEditor();
+            var dialog = new CommitMessageEditor { RemoteConventionalTypes = vm.RemoteConventionalTypes };
             dialog.AsBuiltin(vm.ConventionalTypesOverride, item.FullMessage, msg =>
             {
                 if (msg.Equals(item.FullMessage, StringComparison.Ordinal))

@@ -32,7 +32,7 @@ namespace SourceGit.Views
         {
             if (DataContext is ViewModels.StashesPage { SelectedStash: { } stash } vm)
             {
-                if (vm.IsLocal && e.Key is Key.Delete or Key.Back)
+                if (vm.CanEdit && e.Key is Key.Delete or Key.Back)
                 {
                     vm.Drop(stash);
                     e.Handled = true;
@@ -85,34 +85,6 @@ namespace SourceGit.Views
                     ev.Handled = true;
                 };
 
-                var patch = new MenuItem();
-                patch.Header = App.Text("StashCM.SaveAsPatch");
-                patch.Icon = this.CreateMenuIcon("Icons.Save");
-                patch.Click += async (_, ev) =>
-                {
-                    var storageProvider = TopLevel.GetTopLevel(this)?.StorageProvider;
-                    if (storageProvider == null)
-                        return;
-
-                    var options = new FilePickerSaveOptions();
-                    options.Title = App.Text("StashCM.SaveAsPatch");
-                    options.DefaultExtension = ".patch";
-                    options.FileTypeChoices = [new FilePickerFileType("Patch File") { Patterns = ["*.patch"] }];
-
-                    try
-                    {
-                        var storageFile = await storageProvider.SaveFilePickerAsync(options);
-                        if (storageFile != null)
-                            await vm.SaveStashAsPatchAsync(stash, storageFile.Path.LocalPath);
-                    }
-                    catch (Exception exception)
-                    {
-                        Models.Notification.Send(null, $"Failed to save as patch: {exception.Message}", true);
-                    }
-
-                    ev.Handled = true;
-                };
-
                 var copy = new MenuItem();
                 copy.Header = App.Text("StashCM.CopyMessage");
                 copy.Icon = this.CreateMenuIcon("Icons.Copy");
@@ -128,13 +100,45 @@ namespace SourceGit.Views
                 menu.Items.Add(branch);
                 menu.Items.Add(drop);
                 menu.Items.Add(new MenuItem { Header = "-" });
-                menu.Items.Add(patch);
+                menu.Items.Add(CreatePatchItem(this, vm, stash));
                 menu.Items.Add(new MenuItem { Header = "-" });
                 menu.Items.Add(copy);
                 menu.Open(border);
             }
 
             e.Handled = true;
+        }
+
+        internal static MenuItem CreatePatchItem(Control owner, ViewModels.StashesPage vm, Models.Stash stash)
+        {
+            var patch = new MenuItem();
+            patch.Header = App.Text("StashCM.SaveAsPatch");
+            patch.Icon = owner.CreateMenuIcon("Icons.Save");
+            patch.Click += async (_, ev) =>
+            {
+                var storageProvider = TopLevel.GetTopLevel(owner)?.StorageProvider;
+                if (storageProvider == null)
+                    return;
+
+                var options = new FilePickerSaveOptions();
+                options.Title = App.Text("StashCM.SaveAsPatch");
+                options.DefaultExtension = ".patch";
+                options.FileTypeChoices = [new FilePickerFileType("Patch File") { Patterns = ["*.patch"] }];
+
+                try
+                {
+                    var storageFile = await storageProvider.SaveFilePickerAsync(options);
+                    if (storageFile != null)
+                        await vm.SaveStashAsPatchAsync(stash, storageFile.Path.LocalPath);
+                }
+                catch (Exception exception)
+                {
+                    Models.Notification.Send(null, $"Failed to save as patch: {exception.Message}", true);
+                }
+
+                ev.Handled = true;
+            };
+            return patch;
         }
 
         private void OnStashDoubleTapped(object sender, TappedEventArgs e)
@@ -150,19 +154,12 @@ namespace SourceGit.Views
         {
             if (DataContext is ViewModels.StashesPage { ChangeSelection: { Count: > 0 } selection } vm)
             {
-                if (!vm.IsLocal)
-                {
-                    RemoteMenus.Files(sender as Control, selection.Changes);
-                    e.Handled = true;
-                    return;
-                }
-
                 var selectedSingleFolder = selection.IsSingleFolder;
                 var fullPathOfFolder = selectedSingleFolder ? vm.GetAbsPath(selection.SingleFolderPath) : null;
                 var relativePathOfFolder = selectedSingleFolder ? selection.SingleFolderPath : null;
 
                 var menu = new ContextMenu();
-                if (selection.Count == 1)
+                if (vm.IsLocal && selection.Count == 1)
                 {
                     var change = selection.Changes[0];
                     var changeFullPath = vm.GetAbsPath(change.Path);
@@ -200,6 +197,7 @@ namespace SourceGit.Views
                 }
 
                 var applyChanges = new MenuItem();
+                applyChanges.IsEnabled = vm.CanEdit;
                 applyChanges.Header = App.Text("StashCM.ApplyFileChanges");
                 applyChanges.Icon = this.CreateMenuIcon("Icons.Diff");
                 applyChanges.Click += async (_, ev) =>
@@ -209,6 +207,7 @@ namespace SourceGit.Views
                 };
 
                 var checkoutFiles = new MenuItem();
+                checkoutFiles.IsEnabled = vm.CanEdit;
                 checkoutFiles.Header = App.Text("ChangeCM.CheckoutThisRevision");
                 checkoutFiles.Icon = this.CreateMenuIcon("Icons.File.Checkout");
                 checkoutFiles.Click += async (_, ev) =>

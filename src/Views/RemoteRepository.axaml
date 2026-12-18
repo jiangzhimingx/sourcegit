@@ -155,6 +155,21 @@
         <Button Grid.Row="4" Classes="flat" HorizontalAlignment="Center" Padding="12,3" IsVisible="{Binding MoreFolders}"
                 Content="{DynamicResource Text.RemoteSSH.More}" Command="{Binding LoadMoreFolders}"/>
         <StackPanel Grid.Row="5" Spacing="4">
+          <Expander Header="{DynamicResource Text.RemoteSSH.Create}" IsVisible="{Binding AllowWrites}" HorizontalAlignment="Stretch">
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="*,Auto">
+                <CheckBox Content="{DynamicResource Text.RemoteSSH.Bare}" IsChecked="{Binding CreateBare}"/>
+                <Button Grid.Column="1" Classes="flat" Padding="10,4" Content="{DynamicResource Text.Init}" Command="{Binding InitRepository}"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,160,Auto" ColumnSpacing="8" IsEnabled="{Binding AllowNetwork}">
+                <TextBox Text="{Binding CloneSource}" Watermark="{DynamicResource Text.Clone.RemoteURL}"/>
+                <TextBox Grid.Column="1" Text="{Binding CloneFolder}" Watermark="{DynamicResource Text.Clone.LocalName}"/>
+                <Button Grid.Column="2" Classes="flat" Padding="10,4" Content="{DynamicResource Text.Clone}" Command="{Binding CloneRepository}"/>
+              </Grid>
+              <CheckBox Content="{DynamicResource Text.Clone.RecurseSubmodules}" IsChecked="{Binding CloneRecursively}"
+                        IsVisible="{Binding !CreateBare}" IsEnabled="{Binding AllowNetwork}"/>
+            </StackPanel>
+          </Expander>
           <CheckBox Content="{DynamicResource Text.RemoteSSH.Write}" IsChecked="{Binding AllowWrites}"/>
           <CheckBox Content="{DynamicResource Text.RemoteSSH.Network}" IsChecked="{Binding AllowNetwork}" IsEnabled="{Binding AllowWrites}"/>
         </StackPanel>
@@ -166,24 +181,8 @@
       </Grid>
     </Border>
 
-    <Grid Grid.Row="0" RowDefinitions="Auto,Auto,*" IsVisible="{Binding Connected}">
-      <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" Margin="4"
-                  IsVisible="{Binding InProgress}" IsEnabled="{Binding CanWrite}">
-        <TextBlock Text="{Binding State}" Classes="bold" VerticalAlignment="Center"/>
-        <Button Classes="flat" Content="{DynamicResource Text.Repository.Skip}" IsVisible="{Binding CanSkip}" Click="OnSkip"/>
-        <Button Classes="flat" Content="{DynamicResource Text.Repository.Continue}" Click="OnContinue"/>
-        <Button Classes="flat" Content="{DynamicResource Text.Repository.Abort}" Click="OnAbort"/>
-      </StackPanel>
-      <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10" Margin="12,4"
-            IsVisible="{Binding Action, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-        <TextBlock Text="{Binding Action}" VerticalAlignment="Center"/>
-        <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" IsVisible="{Binding !NewName}"
-                  ItemsSource="{Binding Targets}" SelectedItem="{Binding Target, Mode=TwoWay}"/>
-        <TextBox Grid.Column="1" IsVisible="{Binding NewName}" Text="{Binding Target}" Watermark="{DynamicResource Text.RemoteSSH.Name}"/>
-        <Button Grid.Column="2" Classes="flat primary" Content="{DynamicResource Text.RemoteSSH.Run}" Command="{Binding Execute}"/>
-        <Button Grid.Column="3" Classes="flat" Content="{DynamicResource Text.Cancel}" Command="{Binding CancelAction}"/>
-      </Grid>
-      <ContentControl Grid.Row="2" Content="{Binding Workspace}">
+    <Grid Grid.Row="0" IsVisible="{Binding Connected}">
+      <ContentControl Content="{Binding Workspace}">
         <ContentControl.ContentTemplate>
           <DataTemplate DataType="vm:Repository">
             <v:Repository/>

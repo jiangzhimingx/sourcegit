@@ -65,6 +65,8 @@ namespace SourceGit.Models
     public class BinaryDiff
     {
         public string Repository { get; set; } = string.Empty;
+        public byte[] RemoteBytes { get; init; }
+        public bool PreviewLimited => Repository == null && NewSize > Contracts.MediaLimits.Preview;
         public string FilePath { get; set; } = string.Empty;
         public string NewRevision { get; set; } = string.Empty;
 

@@ -24,6 +24,14 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "ref-revert",
+                    Tips = [Target.SHA],
+                    Ref = new() { NoCommit = !AutoCommit, Mainline = Target.Parents.Count > 1 ? 1 : 0 },
+                });
+
             using var lockWatcher = _repo.LockWatcher();
             _repo.ClearCommitMessage();
             ProgressDescription = $"Revert commit '{Target.SHA}' ...";

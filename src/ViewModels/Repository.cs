@@ -565,7 +565,7 @@ namespace SourceGit.ViewModels
         public void Close()
         {
             var commitMessage = _workingCopy.CommitMessage;
-            if (!string.IsNullOrEmpty(commitMessage) && _workingCopy.InProgressContext != null)
+            if (IsLocal && !string.IsNullOrEmpty(commitMessage) && _workingCopy.InProgressContext != null)
             {
                 File.WriteAllText(Path.Combine(GitDir, "MERGE_MSG"), commitMessage);
                 commitMessage = string.Empty; // Clears this from ui-state, since it is already saved in MERGE_MSG file.
@@ -782,13 +782,7 @@ namespace SourceGit.ViewModels
 
         public async Task FetchAsync(bool autoStart)
         {
-            if (!IsLocal)
-            {
-                Remote.RequestAction("fetch");
-                return;
-            }
-
-            if (!CanCreatePopup())
+            if (!CanSync || !CanManageLayout())
                 return;
 
             if (_remotes.Count == 0)
@@ -805,13 +799,7 @@ namespace SourceGit.ViewModels
 
         public async Task PullAsync(bool autoStart)
         {
-            if (!IsLocal)
-            {
-                Remote.RequestAction("pull");
-                return;
-            }
-
-            if (IsBare || !CanCreatePopup())
+            if (IsBare || !CanSync || !CanManageLayout())
                 return;
 
             if (_remotes.Count == 0)
@@ -820,7 +808,7 @@ namespace SourceGit.ViewModels
                 return;
             }
 
-            if (_currentBranch == null)
+            if (_currentBranch == null || (!IsLocal && _currentBranch.IsDetachedHead))
             {
                 SendNotification("Can NOT find current branch!!!", true);
                 return;
@@ -835,13 +823,7 @@ namespace SourceGit.ViewModels
 
         public async Task PushAsync(bool autoStart)
         {
-            if (!IsLocal)
-            {
-                Remote.RequestAction("push");
-                return;
-            }
-
-            if (!CanCreatePopup())
+            if (!CanSync || !CanManageLayout())
                 return;
 
             if (_remotes.Count == 0)
@@ -850,7 +832,7 @@ namespace SourceGit.ViewModels
                 return;
             }
 
-            if (_currentBranch == null)
+            if (_currentBranch == null || (!IsLocal && _currentBranch.IsDetachedHead))
             {
                 SendNotification("Can NOT find current branch!!!", true);
                 return;
@@ -864,13 +846,13 @@ namespace SourceGit.ViewModels
 
         public void ApplyPatch()
         {
-            if (CanCreatePopup())
+            if (CanManageLayout())
                 ShowPopup(new Apply(this));
         }
 
         public async Task ExecCustomActionAsync(Models.CustomAction action, object scopeTarget)
         {
-            if (!CanCreatePopup())
+            if (!CanManageLayout() || (!IsLocal && !Remote.AllowNetwork))
                 return;
 
             var popup = new ExecuteCustomAction(this, action, scopeTarget);
@@ -882,7 +864,7 @@ namespace SourceGit.ViewModels
 
         public async Task CleanupAsync()
         {
-            if (CanCreatePopup())
+            if (CanManageLayout())
                 await ShowAndStartPopupAsync(new Cleanup(this));
         }
 
@@ -1224,13 +1206,7 @@ namespace SourceGit.ViewModels
 
         public async Task StashAllAsync(bool autoStart)
         {
-            if (!IsLocal)
-            {
-                Remote.RequestAction("stash");
-                return;
-            }
-
-            if (!CanCreatePopup())
+            if (!CanManageLayout())
                 return;
 
             var popup = new StashChanges(this, null);
@@ -1265,10 +1241,13 @@ namespace SourceGit.ViewModels
         {
             var actions = new List<(Models.CustomAction, CustomActionContextMenuLabel)>();
 
-            foreach (var act in Preferences.Instance.CustomActions)
+            if (IsLocal)
             {
-                if (act.Scope == scope)
-                    actions.Add((act, new CustomActionContextMenuLabel(act.Name, true)));
+                foreach (var act in Preferences.Instance.CustomActions)
+                {
+                    if (act.Scope == scope)
+                        actions.Add((act, new CustomActionContextMenuLabel(act.Name, true)));
+                }
             }
 
             foreach (var act in _settings.CustomActions)
@@ -1282,6 +1261,20 @@ namespace SourceGit.ViewModels
 
         public async Task ExecBisectCommandAsync(string subcmd)
         {
+            if (Remote != null)
+            {
+                IsBisectCommandRunning = true;
+                try
+                {
+                    await Remote.WriteAsync(new() { Action = "tool-bisect-" + subcmd });
+                }
+                finally
+                {
+                    IsBisectCommandRunning = false;
+                }
+                return;
+            }
+
             using var lockWatcher = _watcher?.Lock();
             IsBisectCommandRunning = true;
 
@@ -1619,40 +1612,24 @@ namespace SourceGit.ViewModels
 
         public void CreateNewBranch()
         {
-            if (!IsLocal)
-            {
-                Remote.RequestAction("branch");
-                return;
-            }
-
             if (_currentBranch == null)
             {
                 SendNotification("Git cannot create a branch before your first commit.", true);
                 return;
             }
 
-            if (CanCreatePopup())
+            if (CanManageLayout())
                 ShowPopup(new CreateBranch(this, _currentBranch));
         }
 
         public async Task CheckoutBranchAsync(Models.Branch branch)
         {
-            if (!IsLocal)
-            {
-                if (branch.IsLocal && !branch.IsCurrent)
-                {
-                    var linked = _worktrees.Find(w => w.FullPath == branch.WorktreePath);
-                    if (linked != null)
-                        OpenWorktree(linked);
-                    else
-                        Remote.RequestAction("switch", branch.Name);
-                }
+            if (!IsLocal && branch.IsCurrent)
                 return;
-            }
 
             if (branch.IsLocal)
             {
-                var worktree = _worktrees.Find(x => x.IsAttachedTo(branch));
+                var worktree = _worktrees.Find(x => IsLocal ? x.IsAttachedTo(branch) : x.FullPath == branch.WorktreePath);
                 if (worktree != null)
                 {
                     OpenWorktree(worktree);
@@ -1663,7 +1640,7 @@ namespace SourceGit.ViewModels
             if (IsBare)
                 return;
 
-            if (!CanCreatePopup())
+            if (!CanManageLayout())
                 return;
 
             if (branch.IsLocal)
@@ -1680,9 +1657,9 @@ namespace SourceGit.ViewModels
                     if (b.IsLocal &&
                         !string.IsNullOrEmpty(b.Upstream) &&
                         b.Upstream.Equals(branch.FullName, StringComparison.Ordinal) &&
-                        b.Ahead.Count == 0)
+                        b.AheadCount == 0)
                     {
-                        if (b.Behind.Count > 0)
+                        if (b.BehindCount > 0)
                             ShowPopup(new CheckoutAndFastForward(this, b, branch));
                         else if (!b.IsCurrent)
                             await CheckoutBranchAsync(b);
@@ -1699,7 +1676,10 @@ namespace SourceGit.ViewModels
         {
             if (!IsLocal)
             {
-                NavigateToCommit(tag.SHA);
+                if (CanManageLayout())
+                    ShowPopup(new CheckoutDetached(this, tag));
+                else
+                    NavigateToCommit(tag.SHA);
                 return;
             }
 
@@ -1710,60 +1690,66 @@ namespace SourceGit.ViewModels
 
         public void DeleteBranch(Models.Branch branch)
         {
-            if (CanCreatePopup())
+            if (CanManageLayout())
                 ShowPopup(new DeleteBranch(this, branch));
         }
 
         public void DeleteMultipleBranches(List<Models.Branch> branches, bool isLocal)
         {
-            if (CanCreatePopup())
+            if (CanManageLayout())
                 ShowPopup(new DeleteMultipleBranches(this, branches, isLocal));
         }
 
         public void MergeMultipleBranches(List<Models.Branch> branches)
         {
-            if (CanCreatePopup())
+            if (CanManageLayout())
                 ShowPopup(new MergeMultiple(this, branches));
         }
 
         public void CreateNewTag()
         {
-            if (!IsLocal)
-            {
-                Remote.RequestAction("tag");
-                return;
-            }
-
             if (_currentBranch == null)
             {
                 SendNotification("Git cannot create a tag before your first commit.", true);
                 return;
             }
 
-            if (CanCreatePopup())
+            if (CanManageLayout())
                 ShowPopup(new CreateTag(this, _currentBranch));
         }
 
         public void DeleteTag(Models.Tag tag)
         {
-            if (CanCreatePopup())
+            if (CanManageLayout())
                 ShowPopup(new DeleteTag(this, tag));
         }
 
         public void AddRemote()
         {
-            if (CanCreatePopup())
+            if (CanManageLayout())
                 ShowPopup(new AddRemote(this));
         }
 
         public void DeleteRemote(Models.Remote remote)
         {
-            if (CanCreatePopup())
+            if (CanManageLayout())
                 ShowPopup(new DeleteRemote(this, remote));
         }
 
         public async Task ToggleAutoFetchOnRemoteAsync(Models.Remote remote)
         {
+            if (!IsLocal)
+            {
+                if (await Remote.WriteAsync(new()
+                {
+                    Action = "sync-set-auto-fetch",
+                    Target = remote.Name,
+                    Sync = new() { DisableAutoFetch = !remote.DisableAutoFetch },
+                }))
+                    MarkFetched();
+                return;
+            }
+
             var val = remote.DisableAutoFetch ? "false" : "true";
             var succ = await new Commands.Config(FullPath).SetAsync($"remote.{remote.Name.Quoted()}.disableautofetch", val);
             if (succ)

@@ -16,7 +16,8 @@ public sealed record Revision(string Oid, string Parents, string Subject, string
     public string Description => $"{ShortId}   {Author}   {Date}   {Refs}";
 }
 
-public sealed record Reference(string Name, string Oid, string Upstream, ulong Time);
+public sealed record Reference(string Name, string Oid, string Upstream, ulong Time,
+    bool Annotated = false, string Creator = null, string Subject = null);
 public sealed record TreeEntry(string Path, string Type, string Oid);
 public sealed record FileRevision(string Oid, string Parent, string Author, string Email, ulong Time, string Subject, Change Change);
 public sealed record ModuleInfo(string Name, string Path, string Oid, string Url, string Branch, string Status);
@@ -24,7 +25,7 @@ public sealed record WorktreeInfo(string Path, string RelativePath, string Head,
 public sealed record RemoteFolder(string Name, bool IsRepository);
 public sealed record StashEntry(string Name, string Oid, string Parents, ulong Time, string Message);
 
-public sealed record Query
+public sealed partial record Query
 {
     public int Version { get; init; }
     public string RepoId { get; init; }
@@ -36,6 +37,7 @@ public sealed record Query
     public bool Track { get; init; }
     public bool Force { get; init; }
     public bool Initialize { get; init; }
+    public bool Bare { get; init; }
     public bool Recursive { get; init; }
     public bool UseRemote { get; init; }
     public string[] Paths { get; init; }
@@ -62,13 +64,14 @@ public sealed record Query
     public int? Hunk { get; init; }
 }
 
-public sealed record Reply
+public sealed partial record Reply
 {
     public int Version { get; init; }
     public string RepoId { get; init; }
     public string Root { get; init; }
     public string Parent { get; init; }
     public bool IsRepository { get; init; }
+    public bool Bare { get; init; }
     public List<ModuleInfo> Submodules { get; init; }
     public List<WorktreeInfo> Worktrees { get; init; }
     public List<RemoteFolder> Folders { get; init; }

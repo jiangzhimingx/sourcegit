@@ -154,6 +154,9 @@ Dispatcher.UIThread.Post(async () =>
         vm.SelectedFolder = vm.Folders.Single(f => f.Name == Path.GetFileName(args[1]));
         vm.EnterFolder();
         await UntilAsync(() => !vm.Busy && vm.Root == args[1] && vm.Folders.Any(f => f.Name == "nested"));
+        var traceFile = Path.Combine(Path.GetDirectoryName(args[1]), "desktop-git-trace");
+        var previousTrace = Environment.GetEnvironmentVariable("GIT_TRACE2_EVENT");
+        Environment.SetEnvironmentVariable("GIT_TRACE2_EVENT", traceFile);
         vm.AllowWrites = true;
         vm.OpenRepository();
         await UntilAsync(() => vm.Connected && !vm.Busy && vm.Workspace?.Histories.Commits.Count > 0);
@@ -167,7 +170,7 @@ Dispatcher.UIThread.Post(async () =>
             text.Data.Lines.Any(l => l.Type == Models.TextDiffLineType.Deleted && l.Content == removed);
         bool Visible<T>() where T : Control => window.GetVisualDescendants().OfType<T>().Any(x => x.IsEffectivelyVisible);
         if (repo.IsLocal || repo.CurrentBranch?.Name != "main" || repo.LocalBranchesCount != 2 ||
-            repo.Tags.Single().SHA != history.Commits[^1].SHA || repo.StashesCount != 1)
+            repo.Tags.Single().SHA != history.Commits[^1].SHA || !repo.Tags[0].IsAnnotated || repo.Tags[0].Message != "first" || repo.StashesCount != 1)
             throw new Exception("Missing remote branches, tags or stashes.");
 
         if (repo.Submodules.Single() is not { Path: "deps/module 中文", Status: Models.SubmoduleStatus.RevisionChanged } ||
@@ -195,12 +198,42 @@ Dispatcher.UIThread.Post(async () =>
         if (sshLauncher.ActivePage != parent || sshLauncher.Pages.Count != 2)
             throw new Exception("Expected the existing main tab to be selected.");
         sshLauncher.CloseTab(sshLauncher.Pages.Single(p => p.Data == linked));
+        repo.CreateNewBranch();
+        if (parent.Popup is not CreateBranch)
+            throw new Exception("SSH branch action did not open the native dialog.");
+        parent.Popup = null;
+        repo.CreateNewTag();
+        if (parent.Popup is not CreateTag)
+            throw new Exception("SSH tag action did not open the native dialog.");
+        parent.Popup = null;
+        await repo.StashAllAsync(false);
+        if (parent.Popup is not StashChanges)
+            throw new Exception("SSH stash action did not open the native dialog.");
+        parent.Popup = null;
+        repo.AddRemote();
+        if (parent.Popup is not AddRemote)
+            throw new Exception("SSH remote settings did not open the native dialog.");
+        parent.Popup = null;
+        var config = new RepositoryConfigure(repo);
+        if (config.IsLocal || string.IsNullOrWhiteSpace(config.UserName))
+            throw new Exception("Remote repository settings not loaded.");
+        var palette = new OpenFileCommandPalette(repo);
+        await UntilAsync(() => !palette.IsLoading && palette.VisibleFiles?.Contains("file") == true);
+        var interactive = new InteractiveRebase(repo, history.Commits[^1]);
+        await UntilAsync(() => !interactive.IsLoading && interactive.Items.Count == 2);
         repo.AddWorktree();
         if (parent.Popup is not AddWorktree add || !add.WorktreePath.StartsWith(args[1] + "-worktrees/"))
             throw new Exception("Remote worktree popup used a desktop path.");
         parent.Popup = null;
         repo.SelectedViewIndex = 1;
         await UntilAsync(() => Visible<Views.WorkingCopy>() && Visible<Views.RepositoryToolbar>());
+        working.UseAmend = true;
+        await UntilAsync(() => working.Staged.Any(x => x.Path == "file") && working.CommitMessage.Contains("new"));
+        working.SelectedStaged = new(new[] { working.Staged.Single(x => x.Path == "file") });
+        await UntilAsync(() => HasChange(Patch(), "new", "middle"));
+        Capture("amend");
+        working.UseAmend = false;
+        await UntilAsync(() => working.Staged.Count == 0);
         working.SelectedUnstaged = new(new[] { working.Unstaged.Single(x => x.Path == "deps/module 中文") });
         await UntilAsync(() => Patch()?.Content is Models.SubmoduleDiff { CanOpenDetails: true });
         var moduleDiff = (Models.SubmoduleDiff)Patch().Content;
@@ -232,9 +265,8 @@ Dispatcher.UIThread.Post(async () =>
         var text = (TextDiffContext)reviewed.Content;
         var (start, end) = text.FindRangeByIndex(text.Data.Lines, 1);
         var chunk = new TextDiffSelectedChunk(0, 80, start, end, true, false);
-        if (!text.Option.CanStageHunks || text.Option.CanDiscard || text.RemoteHunkIndex(chunk) != 0 ||
-            text.RemoteHunkIndex(chunk with { StartIdx = start + 1 }) != null)
-            throw new Exception("Expected an exact Git hunk, without local patch actions.");
+        if (!text.Option.CanStageHunks || !text.Option.CanDiscard || start < 0 || end <= start)
+            throw new Exception("Missing selection or discard controls in the writable remote diff.");
         text.SelectedChunk = chunk;
         await Task.Delay(100);
         if (!window.GetVisualDescendants().OfType<Button>().Any(x => x.Name == "BtnStageChunk" && x.IsEffectivelyVisible))
@@ -355,6 +387,10 @@ Dispatcher.UIThread.Post(async () =>
         vm.Disconnect();
         vm.ForgetConnection();
         await UntilAsync(() => !vm.Busy && vm.SavedConnections.Count == 0);
+        Environment.SetEnvironmentVariable("GIT_TRACE2_EVENT", previousTrace);
+        if (File.Exists(traceFile) && new FileInfo(traceFile).Length > 0)
+            throw new Exception("A remote view started Git on the desktop.");
+        Console.WriteLine("Native SSH dialogs, settings, command palette, interactive rebase and amend passed without desktop Git.");
         var launcher = new Launcher(null);
         launcher.OpenSSH();
         launcher.OpenRepositoryInTab(args[1], null);

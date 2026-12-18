@@ -17,6 +17,36 @@ namespace SourceGit.ViewModels
             private set => SetProperty(ref _image, value);
         }
 
+        internal static object FromRemote(RemoteRepository remote, string path, Models.LFSDiff diff)
+        {
+            var decoder = ImageSource.GetDecoder(path);
+            if (decoder == Models.ImageDecoder.None)
+                return diff;
+
+            var view = new LFSImageDiff(diff);
+            var workspace = remote.Workspace;
+            _ = remote.ReadAsync(async () =>
+            {
+                var oldImage = await RevisionLFSImage.LoadRemoteImageAsync(remote, diff.Old, decoder);
+                if (remote.Workspace != workspace)
+                    return;
+                var newImage = await RevisionLFSImage.LoadRemoteImageAsync(remote, diff.New, decoder);
+                view.Image = new Models.ImageDiff
+                {
+                    Old = oldImage.Bitmap,
+                    OldFileSize = oldImage.Size,
+                    New = newImage.Bitmap,
+                    NewFileSize = newImage.Size,
+                };
+            });
+            return view;
+        }
+
+        private LFSImageDiff(Models.LFSDiff diff)
+        {
+            LFS = diff;
+        }
+
         public LFSImageDiff(string repo, Models.LFSDiff lfs, Models.ImageDecoder decoder)
         {
             LFS = lfs;

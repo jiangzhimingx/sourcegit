@@ -39,6 +39,7 @@ namespace SourceGit.ViewModels
         }
 
         public bool IsLocal => _repo.IsLocal;
+        internal Repository Repository => _repo;
 
         public bool CanResetToLeft
         {
@@ -52,7 +53,7 @@ namespace SourceGit.ViewModels
 
         public bool CanSaveAsPatch
         {
-            get => IsLocal && _startPoint != null && _endPoint != null;
+            get => _startPoint != null && _endPoint != null;
         }
 
         public int TotalChanges
@@ -74,7 +75,7 @@ namespace SourceGit.ViewModels
             {
                 if (SetProperty(ref _changeSelection, value))
                 {
-                    if (value is { Count: 1, HasFolder: false })
+                    if (value is { Count: 1, HasFolder: false } && (IsLocal || _repo.Remote.Workspace == _repo))
                         DiffContext = IsLocal
                             ? new DiffContext(_repo.FullPath, new Models.DiffOption(GetSHA(_startPoint), GetSHA(_endPoint), value.Changes[0]), _diffContext)
                             : new DiffContext(_repo.Remote, value.Changes[0], GetSHA(_startPoint), GetSHA(_endPoint));
@@ -132,6 +133,8 @@ namespace SourceGit.ViewModels
 
         public void OpenChangeWithExternalDiffTool(Models.Change change)
         {
+            if (!IsLocal)
+                return;
             var opt = new Models.DiffOption(GetSHA(_startPoint), GetSHA(_endPoint), change);
             new Commands.DiffTool(_repo.FullPath, opt).Open();
         }
@@ -157,6 +160,8 @@ namespace SourceGit.ViewModels
 
         public async Task ResetToLeftAsync(Models.Change change)
         {
+            if (!IsLocal)
+                return;
             var sha = GetSHA(_startPoint);
             var log = _repo.CreateLog($"Reset File to '{GetDesc(_startPoint)}'");
 
@@ -192,6 +197,8 @@ namespace SourceGit.ViewModels
 
         public async Task ResetToRightAsync(Models.Change change)
         {
+            if (!IsLocal)
+                return;
             var sha = GetSHA(_endPoint);
             var log = _repo.CreateLog($"Reset File to '{GetDesc(_endPoint)}'");
 
@@ -227,6 +234,8 @@ namespace SourceGit.ViewModels
 
         public async Task ResetMultipleToLeftAsync(List<Models.Change> changes)
         {
+            if (!IsLocal)
+                return;
             var sha = GetSHA(_startPoint);
             var checkouts = new List<string>();
             var removes = new List<string>();
@@ -270,6 +279,8 @@ namespace SourceGit.ViewModels
 
         public async Task ResetMultipleToRightAsync(List<Models.Change> changes)
         {
+            if (!IsLocal)
+                return;
             var sha = GetSHA(_endPoint);
             var checkouts = new List<string>();
             var removes = new List<string>();
@@ -313,7 +324,11 @@ namespace SourceGit.ViewModels
 
         public async Task SaveChangesAsPatchAsync(List<Models.Change> changes, string saveTo)
         {
-            var succ = await Commands.SaveChangesAsPatch.ProcessRevisionCompareChangesAsync(_repo.FullPath, changes ?? _changes, GetSHA(_startPoint), GetSHA(_endPoint), saveTo);
+            var left = GetSHA(_startPoint);
+            var right = GetSHA(_endPoint);
+            var succ = IsLocal
+                ? await Commands.SaveChangesAsPatch.ProcessRevisionCompareChangesAsync(_repo.FullPath, changes ?? _changes, left, right, saveTo)
+                : await RemoteMedia.SavePatchAsync(_repo, changes ?? _changes, left, right, saveTo);
             if (succ)
                 _repo.SendNotification(App.Text("SaveAsPatchSuccess"));
         }
@@ -349,6 +364,8 @@ namespace SourceGit.ViewModels
         {
             if (_repo.Remote is { } remote)
             {
+                if (remote.Workspace != _repo)
+                    return;
                 var left = _startPoint;
                 var right = _endPoint;
                 IsLoading = true;

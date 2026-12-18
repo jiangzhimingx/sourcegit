@@ -66,6 +66,15 @@ namespace SourceGit.ViewModels
                 return true;
             }
 
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "ref-upstream",
+                    SourceRef = Local.FullName,
+                    Right = Local.Head,
+                    Target = upstream?.FullName,
+                });
+
             var log = _repo.CreateLog("Set Upstream");
             Use(log);
 

@@ -58,9 +58,9 @@ namespace SourceGit.ViewModels
             set => SetProperty(ref _closedIssue, value);
         }
 
-        public ConventionalCommitMessageBuilder(string conventionalTypesOverride, Action<string> onApply)
+        public ConventionalCommitMessageBuilder(string conventionalTypesOverride, Action<string> onApply, string remoteTypes = null)
         {
-            Types = Models.ConventionalCommitType.Load(conventionalTypesOverride);
+            Types = Models.ConventionalCommitType.Load(conventionalTypesOverride, remoteTypes);
             SelectedType = Types.Count > 0 ? Types[0] : null;
             _onApply = onApply;
         }

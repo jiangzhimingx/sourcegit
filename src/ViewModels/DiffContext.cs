@@ -6,7 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace SourceGit.ViewModels
 {
-    public class DiffContext : ObservableObject
+    public partial class DiffContext : ObservableObject
     {
         public string Title
         {
@@ -76,49 +76,31 @@ namespace SourceGit.ViewModels
         public bool IsLocal => _remote == null;
         public bool CanStageRemote => _stageRequest != null && _remote.CanWrite &&
             _remote.Workspace?.WorkingCopy.DetailContext == this;
-        public bool IsBlame
-        {
-            get => _isBlame;
-            private set => SetProperty(ref _isBlame, value);
-        }
-
-        public void ShowPatch() => LoadRemote(false);
 
         internal bool Matches(string path, bool staged) => _query is { Right: null } && _query.Path == path && _query.Staged == staged;
 
-        internal void StageRemote(TextDiffContext preview = null)
+        internal void StageRemote()
         {
-            if (!CanStageRemote)
-                return;
-
-            int? hunk = null;
-            if (preview != null)
-            {
-                // A hunk index is valid only in the reviewed preview, never across a refresh.
-                if (preview != Content || !preview.Option.CanStageHunks || preview.SelectedChunk is not { } chunk)
-                    return;
-                hunk = preview.RemoteHunkIndex(chunk);
-                if (!hunk.HasValue)
-                    return;
-            }
-            _remote.Write(_stageRequest with { Hunk = hunk });
+            if (CanStageRemote)
+                _remote.Write(_stageRequest);
         }
 
         internal DiffContext(RemoteRepository remote, Models.Change change, string left, string right,
             bool staged = false, string module = null)
         {
             _remote = remote;
-            _query = new Contracts.Query { Path = change.Path, Left = left, Right = right, Staged = staged, Module = module };
+            _workspace = remote.Workspace;
+            _query = new Contracts.Query { Path = change.Path, Left = left, Right = right, Staged = staged, Module = module, Amend = staged && _workspace?.WorkingCopy.UseAmend == true };
             _option = right == null ? new Models.DiffOption(change, !staged) { IsRemote = true } :
                 new Models.DiffOption(left, right, change) { IsRemote = true };
             Title = string.IsNullOrEmpty(change.OriginalPath) ? change.Path : $"{change.OriginalPath} → {change.Path}";
-            _modified = right == null && string.IsNullOrEmpty(change.OriginalPath) &&
-                (staged ? change.Index : change.WorkTree) == Models.ChangeState.Modified;
-            LoadRemote(false);
+            LoadRemote();
         }
 
-        internal void LoadRemote(bool blame)
+        private void LoadRemote()
         {
+            if (_workspace == null || _remote.Workspace != _workspace)
+                return;
             var version = ++_remoteVersion;
             _query = _query with
             {
@@ -130,23 +112,30 @@ namespace SourceGit.ViewModels
             _option.SupportsRemoteHunks = false;
             _ = _remote.ReadAsync(async () =>
             {
-                var reply = await _remote.CallAsync(blame ? "history.blame" : "diff.open", query);
-                if (version != _remoteVersion)
+                var reply = await _remote.CallAsync("diff.open", query);
+                if (version != _remoteVersion || _remote.Workspace != _workspace)
                     return;
-                var result = blame ? null : await Task.Run(() => Commands.Diff.Parse(reply.Text));
-                if (version != _remoteVersion)
+                var result = await Task.Run(() => Commands.Diff.Parse(reply.Text));
+                if (version != _remoteVersion || _remote.Workspace != _workspace)
                     return;
-                IsBlame = blame;
-                if (!blame && query.Right == null && _remote.CanWrite)
+                if (query.Right == null && _remote.CanWrite)
                 {
                     _stageRequest = query with { Expected = reply.Fingerprint, Action = query.Staged ? "unstage" : "stage" };
-                    _option.SupportsRemoteHunks = _modified && !query.IgnoreWhitespace && result?.TextDiff != null;
+                    _option.SupportsRemoteHunks = CanSelectRemoteLines(result, query);
                 }
-                IsTextDiff = result?.TextDiff != null;
-                IsIgnoreWhitespaceVisible = !blame;
-                OldMode = result?.OldMode ?? 0;
-                NewMode = result?.NewMode ?? 0;
-                if (result?.IsSubmoduleChange == true && query.Module == null)
+                IsTextDiff = result.TextDiff != null;
+                IsIgnoreWhitespaceVisible = !result.IsBinary && result.LFSDiff == null && !result.IsSubmoduleChange;
+                OldMode = result.OldMode;
+                NewMode = result.NewMode;
+                if (result.LFSDiff != null)
+                    Content = query.Module == null ? LFSImageDiff.FromRemote(_remote, query.Path, result.LFSDiff) : result.LFSDiff;
+                else if (result.IsBinary)
+                {
+                    var binary = await RemoteBinaryAsync(query, result);
+                    if (version == _remoteVersion && _remote.Workspace == _workspace)
+                        Content = binary;
+                }
+                else if (result.IsSubmoduleChange && query.Module == null)
                 {
                     var module = new Models.SubmoduleDiff
                     {
@@ -161,13 +150,68 @@ namespace SourceGit.ViewModels
                     if (version == _remoteVersion)
                         Content = module;
                 }
-                else if (result?.TextDiff is { } data)
+                else if (result.TextDiff is { } data)
                     Content = Preferences.Instance.UseSideBySideDiff && !data.IsNewOrDeletedFile
                         ? new TwoSideTextDiff(_option, data, _content as TextDiffContext)
                         : new CombinedTextDiff(_option, data, _content as TextDiffContext);
+                else if (IsEmptyFileHash(result.OldHash) || IsEmptyFileHash(result.NewHash))
+                    Content = new Models.EmptyFile();
                 else
                     Content = string.IsNullOrEmpty(reply.Text) ? new Models.NoOrEOLChange() : reply.Text;
             });
+        }
+
+        private async Task<object> RemoteBinaryAsync(Contracts.Query query, Models.DiffResult result)
+        {
+            var decoder = ImageSource.GetDecoder(query.Path);
+            var worktreeDiff = query.Right == null;
+            var original = string.IsNullOrEmpty(_option.OrgPath) || _option.OrgPath == "/dev/null" ||
+                (worktreeDiff && !query.Staged) ? query.Path : _option.OrgPath;
+            var left = query.Amend ? _workspace.WorkingCopy.AmendParent : worktreeDiff && query.Staged ? _workspace.CurrentBranch?.Head : query.Left;
+            var old = new Contracts.Reply();
+            var current = new Contracts.Reply();
+            if (IsNonZeroHash(result.OldHash))
+            {
+                old = await RemoteMedia.ReadAsync(_remote, new()
+                {
+                    Path = original,
+                    Module = query.Module,
+                    Right = string.IsNullOrEmpty(left) ? null : left,
+                    Staged = worktreeDiff && !query.Staged,
+                    Action = decoder == Models.ImageDecoder.None ? "size" : null,
+                });
+            }
+            if (IsNonZeroHash(result.NewHash))
+            {
+                current = await RemoteMedia.ReadAsync(_remote, new()
+                {
+                    Path = query.Path,
+                    Module = query.Module,
+                    Staged = query.Staged,
+                    Right = string.IsNullOrEmpty(query.Right) ? null : query.Right,
+                });
+            }
+            if (decoder != Models.ImageDecoder.None)
+            {
+                var images = await Task.Run(() => new Models.ImageDiff
+                {
+                    Old = ImageSource.FromRemote(old.Data, decoder).Bitmap,
+                    New = ImageSource.FromRemote(current.Data, decoder).Bitmap,
+                    OldFileSize = old.Size,
+                    NewFileSize = current.Size,
+                });
+                if ((old.Size == 0 || images.Old != null) && (current.Size == 0 || images.New != null))
+                    return images;
+            }
+
+            return new Models.BinaryDiff
+            {
+                Repository = null,
+                FilePath = query.Path,
+                OldSize = old.Size,
+                NewSize = current.Size,
+                RemoteBytes = current.Data,
+            };
         }
 
         public void IncrUnified()
@@ -195,7 +239,7 @@ namespace SourceGit.ViewModels
             {
                 if (_query.IgnoreWhitespace != pref.IgnoreWhitespaceChangesInDiff ||
                     _query.ContextLines != (pref.UseFullTextDiff ? 1000000 : UnifiedLines))
-                    LoadRemote(false);
+                    LoadRemote();
                 else if (Content is TextDiffContext diff && diff.IsSideBySide() != pref.UseSideBySideDiff && !diff.Data.IsNewOrDeletedFile)
                     Content = diff.SwitchMode();
                 return;
@@ -225,7 +269,7 @@ namespace SourceGit.ViewModels
         {
             if (!IsLocal)
             {
-                LoadRemote(false);
+                LoadRemote();
                 return;
             }
 
@@ -428,12 +472,12 @@ namespace SourceGit.ViewModels
             var submoduleRoot = $"{_repo}/{_option.Path}".Replace('\\', '/').TrimEnd('/');
             submoduleDiff.FullPath = submoduleRoot;
 
-            if (IsValidSubmoduleHash(oldRevision))
+            if (IsNonZeroHash(oldRevision))
                 submoduleDiff.Old = await new Commands.QuerySubmoduleRevision(submoduleRoot, oldRevision)
                     .GetResultAsync()
                     .ConfigureAwait(false);
 
-            if (IsValidSubmoduleHash(newRevision))
+            if (IsNonZeroHash(newRevision))
                 submoduleDiff.New = await new Commands.QuerySubmoduleRevision(submoduleRoot, newRevision)
                     .GetResultAsync()
                     .ConfigureAwait(false);
@@ -441,7 +485,7 @@ namespace SourceGit.ViewModels
             return submoduleDiff;
         }
 
-        private bool IsValidSubmoduleHash(string hash)
+        private bool IsNonZeroHash(string hash)
         {
             for (int i = 0; i < hash.Length; i++)
             {
@@ -494,8 +538,7 @@ namespace SourceGit.ViewModels
         }
 
         private readonly RemoteRepository _remote;
-        private readonly bool _modified;
-        private bool _isBlame;
+        private readonly Repository _workspace;
         private Contracts.Query _stageRequest;
         private Contracts.Query _query;
         private int _remoteVersion;

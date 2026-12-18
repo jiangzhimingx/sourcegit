@@ -347,7 +347,7 @@
               HorizontalAlignment="Center" VerticalAlignment="Top"
               HotKey="{OnPlatform Ctrl+S, macOS=⌘+S}"
               Click="OnSaveAndStage"
-              IsEnabled="{Binding UnsolvedCount, Converter={x:Static c:IntConverters.IsZero}}">
+              IsEnabled="{Binding CanSave}">
         <TextBlock Text="{DynamicResource Text.MergeConflictEditor.SaveAndStage}"/>
       </Button>
 

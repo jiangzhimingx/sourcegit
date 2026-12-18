@@ -134,6 +134,23 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "ref-create-branch",
+                    Target = _name,
+                    SourceRef = BasedOn is Models.Branch { IsDetachedHead: false } source ? source.FullName : null,
+                    Right = _baseOnRevision,
+                    Track = BasedOn is Models.Branch { IsLocal: false } tracking && tracking.Name == _name,
+                    Force = AllowOverwrite,
+                    Ref = new()
+                    {
+                        Checkout = !_repo.IsBare && CheckoutAfterCreated,
+                        AutoStash = DealWithLocalChanges == Models.DealWithLocalChanges.StashAndReapply,
+                        DiscardChanges = DealWithLocalChanges == Models.DealWithLocalChanges.Discard,
+                    },
+                });
+
             using var lockWatcher = _repo.LockWatcher();
 
             var log = _repo.CreateLog($"Create Branch '{_name}'");

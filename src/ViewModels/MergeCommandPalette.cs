@@ -43,7 +43,7 @@ namespace SourceGit.ViewModels
             _branches.Clear();
             Close();
 
-            if (_repo.CanCreatePopup() && _selectedBranch != null)
+            if (_repo.CanManageLayout() && _selectedBranch != null)
                 _repo.ShowPopup(new Merge(_repo, _selectedBranch, _repo.CurrentBranch.Name, false));
         }
 

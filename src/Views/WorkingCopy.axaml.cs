@@ -46,7 +46,7 @@ namespace SourceGit.Views
             {
                 if (!repo.IsLocal)
                 {
-                    RemoteMenus.Files(sender as Control, selection.Changes, repo.Remote, false);
+                    RemoteMenus.Files(sender as Control, selection.Changes, repo.Remote, false, folder: selection.IsSingleFolder ? selection.SingleFolderPath : null);
                     e.Handled = true;
                     return;
                 }
@@ -63,7 +63,7 @@ namespace SourceGit.Views
             {
                 if (!repo.IsLocal)
                 {
-                    RemoteMenus.Files(sender as Control, selection.Changes, repo.Remote, true);
+                    RemoteMenus.Files(sender as Control, selection.Changes, repo.Remote, true, folder: selection.IsSingleFolder ? selection.SingleFolderPath : null);
                     e.Handled = true;
                     return;
                 }
@@ -111,18 +111,22 @@ namespace SourceGit.Views
                     UnstagedChangesView.TakeFocus();
                     e.Handled = true;
                 }
-                else if (vm.Repository.IsLocal && e.Key is Key.Delete or Key.Back)
+                else if (vm.Repository.CanEdit && e.Key is Key.Delete or Key.Back)
                 {
                     var next = UnstagedChangesView.GetNextChangeWithoutSelection();
                     vm.Discard(changes, next);
                     e.Handled = true;
                 }
-                else if (vm.Repository.IsLocal && e.Key is Key.O && e.KeyModifiers == cmdKey && changes.Count == 1)
+                else if (e.Key is Key.O && e.KeyModifiers == cmdKey && changes.Count == 1)
                 {
-                    var change = changes[0];
-                    var fullpath = vm.Repository.GetDisplayPath(change.Path);
-                    if (File.Exists(fullpath))
-                        Native.OS.OpenWithDefaultEditor(fullpath);
+                    if (vm.Repository.Remote is { } remote)
+                        RemoteMenus.OpenFile(this, remote, changes[0].Path, staged: false);
+                    else
+                    {
+                        var fullpath = vm.Repository.GetDisplayPath(changes[0].Path);
+                        if (File.Exists(fullpath))
+                            Native.OS.OpenWithDefaultEditor(fullpath);
+                    }
                     e.Handled = true;
                 }
                 else if (e.Key is Key.C && e.KeyModifiers.HasFlag(cmdKey))
@@ -173,12 +177,16 @@ namespace SourceGit.Views
                     StagedChangesView.TakeFocus();
                     e.Handled = true;
                 }
-                else if (vm.Repository.IsLocal && e.Key is Key.O && e.KeyModifiers == cmdKey && changes.Count == 1)
+                else if (e.Key is Key.O && e.KeyModifiers == cmdKey && changes.Count == 1)
                 {
-                    var change = changes[0];
-                    var fullpath = vm.Repository.GetDisplayPath(change.Path);
-                    if (File.Exists(fullpath))
-                        Native.OS.OpenWithDefaultEditor(fullpath);
+                    if (vm.Repository.Remote is { } remote)
+                        RemoteMenus.OpenFile(this, remote, changes[0].Path, staged: true);
+                    else
+                    {
+                        var fullpath = vm.Repository.GetDisplayPath(changes[0].Path);
+                        if (File.Exists(fullpath))
+                            Native.OS.OpenWithDefaultEditor(fullpath);
+                    }
                     e.Handled = true;
                 }
                 else if (e.Key is Key.C && e.KeyModifiers.HasFlag(cmdKey))

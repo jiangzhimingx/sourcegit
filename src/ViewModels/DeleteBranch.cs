@@ -50,7 +50,7 @@ namespace SourceGit.ViewModels
 
             if (branch.IsLocal)
             {
-                if (!string.IsNullOrEmpty(branch.Upstream))
+                if (repo.CanSync && !string.IsNullOrEmpty(branch.Upstream))
                 {
                     var upstream = _repo.Branches.Find(x => x.FullName.Equals(branch.Upstream, StringComparison.Ordinal));
                     if (upstream != null && upstream.Name.Equals(branch.Name, StringComparison.Ordinal))
@@ -64,7 +64,7 @@ namespace SourceGit.ViewModels
                 {
                     foreach (var wt in repo.Worktrees)
                     {
-                        if (wt.IsAttachedTo(branch))
+                        if (repo.IsLocal ? wt.IsAttachedTo(branch) : !wt.IsMain && !wt.IsLocked && wt.FullPath == branch.WorktreePath)
                         {
                             AttachedWorktree = wt;
                             break;
@@ -76,6 +76,18 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "ref-delete-branches",
+                    Ref = new() { Names = [Target.FullName] },
+                    Tips = [Target.Head],
+                    Force = Force,
+                    Destination = DeleteWorktree ? AttachedWorktree?.FullPath : null,
+                    UseRemote = DeleteUpstream,
+                    Target = DeleteUpstream ? Upstream?.FullName : null,
+                });
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = "Deleting branch...";
 

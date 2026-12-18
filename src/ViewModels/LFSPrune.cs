@@ -11,6 +11,9 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return remote.Workspace == _repo && await remote.WriteAsync(new() { Action = "lfs-prune" });
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = "LFS prune ...";
 

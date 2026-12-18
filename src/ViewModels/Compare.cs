@@ -9,6 +9,13 @@ namespace SourceGit.ViewModels
 {
     public class Compare : ObservableObject
     {
+        internal Repository Repository => _repo;
+        internal string LeftRevision => _based;
+        internal string RightRevision => _to;
+        internal bool IsOpen => !_closed && (_repo.IsLocal || _repo.Remote.Workspace == _repo);
+
+        internal void Detach() => _closed = true;
+
         public bool IsLoadingChanges
         {
             get => _isLoadingChanges;
@@ -76,7 +83,9 @@ namespace SourceGit.ViewModels
                 if (SetProperty(ref _changeSelection, value))
                 {
                     if (value is { Count: 1, HasFolder: false })
-                        DiffContext = new DiffContext(_repo.FullPath, new Models.DiffOption(_based, _to, value.Changes[0]), _diffContext);
+                        DiffContext = !IsOpen ? null : _repo.IsLocal
+                            ? new DiffContext(_repo.FullPath, new Models.DiffOption(_based, _to, value.Changes[0]), _diffContext)
+                            : new DiffContext(_repo.Remote, value.Changes[0], _based, _to);
                     else
                         DiffContext = null;
                 }
@@ -114,11 +123,18 @@ namespace SourceGit.ViewModels
         public Compare(Repository repo, object based, object to)
         {
             _repo = repo;
-            _canResetFiles = !repo.IsBare;
+            _canResetFiles = !repo.IsBare && repo.CanEdit;
             _based = GetSHA(based);
             _to = GetSHA(to);
             _baseName = GetName(based);
             _toName = GetName(to);
+
+            if (!repo.IsLocal)
+            {
+                UpdateChanges();
+                _ = repo.Remote.ReadAsync(LoadRemoteCommitsAsync);
+                return;
+            }
 
             _baseHead = new Commands.QuerySingleCommit(_repo.FullPath, _based).GetResult();
             _toHead = new Commands.QuerySingleCommit(_repo.FullPath, _to).GetResult();
@@ -129,11 +145,14 @@ namespace SourceGit.ViewModels
 
         public void NavigateTo(string commitSHA)
         {
-            _repo.NavigateToCommit(commitSHA);
+            if (IsOpen && !string.IsNullOrEmpty(commitSHA))
+                _repo.NavigateToCommit(commitSHA);
         }
 
         public void Swap()
         {
+            if (!IsOpen)
+                return;
             (_based, _to) = (_to, _based);
             (BaseName, ToName) = (_toName, _baseName);
             (BaseHead, ToHead) = (_toHead, _baseHead);
@@ -148,16 +167,22 @@ namespace SourceGit.ViewModels
 
         public string GetAbsPath(string path)
         {
-            return Native.OS.GetAbsPath(_repo.FullPath, path);
+            return _repo.GetDisplayPath(path);
         }
 
         public void OpenInExternalDiffTool(Models.Change change)
         {
-            new Commands.DiffTool(_repo.FullPath, new Models.DiffOption(_based, _to, change)).Open();
+            if (_repo.IsLocal)
+                new Commands.DiffTool(_repo.FullPath, new Models.DiffOption(_based, _to, change)).Open();
         }
 
         public async Task ResetToLeftAsync(Models.Change change)
         {
+            if (!_repo.IsLocal)
+            {
+                await _repo.RestoreComparisonAsync([change], _based, _to, true);
+                return;
+            }
             if (!_canResetFiles)
                 return;
 
@@ -183,6 +208,11 @@ namespace SourceGit.ViewModels
 
         public async Task ResetToRightAsync(Models.Change change)
         {
+            if (!_repo.IsLocal)
+            {
+                await _repo.RestoreComparisonAsync([change], _based, _to, false);
+                return;
+            }
             if (change.Index == Models.ChangeState.Deleted)
             {
                 var fullpath = Native.OS.GetAbsPath(_repo.FullPath, change.Path);
@@ -205,6 +235,11 @@ namespace SourceGit.ViewModels
 
         public async Task ResetMultipleToLeftAsync(List<Models.Change> changes)
         {
+            if (!_repo.IsLocal)
+            {
+                await _repo.RestoreComparisonAsync(changes, _based, _to, true);
+                return;
+            }
             var checkouts = new List<string>();
             var removes = new List<string>();
 
@@ -239,6 +274,11 @@ namespace SourceGit.ViewModels
 
         public async Task ResetMultipleToRightAsync(List<Models.Change> changes)
         {
+            if (!_repo.IsLocal)
+            {
+                await _repo.RestoreComparisonAsync(changes, _based, _to, false);
+                return;
+            }
             var checkouts = new List<string>();
             var removes = new List<string>();
 
@@ -273,13 +313,55 @@ namespace SourceGit.ViewModels
 
         public async Task<bool> SaveChangesAsPatchAsync(List<Models.Change> changes, string saveTo)
         {
+            if (!_repo.IsLocal)
+                return await RemoteMedia.SavePatchAsync(_repo, changes, _based, _to, saveTo);
             return await Commands.SaveChangesAsPatch.ProcessRevisionCompareChangesAsync(_repo.FullPath, changes, _based, _to, saveTo);
         }
 
         public void CherryPick(List<Models.Commit> commits)
         {
-            if (_repo.CanCreatePopup())
+            if (IsOpen && _repo.CanManageLayout())
                 _repo.ShowPopup(new CherryPick(_repo, commits));
+        }
+
+        private async Task LoadRemoteCommitsAsync()
+        {
+            try
+            {
+                if (!IsOpen)
+                    return;
+                BaseHead = await _repo.Remote.GetCommitAsync(_based);
+                if (!IsOpen)
+                    return;
+                ToHead = await _repo.Remote.GetCommitAsync(_to);
+                if (BaseHead == null || ToHead == null)
+                    return;
+                RightOnlyCommits = await PickableAsync(_based, _to);
+                LeftOnlyCommits = await PickableAsync(_to, _based);
+            }
+            finally
+            {
+                IsLoadingPickableCommits = false;
+            }
+
+            async Task<List<Models.Commit>> PickableAsync(string left, string right)
+            {
+                var commits = new List<Models.Commit>();
+                while (IsOpen)
+                {
+                    var page = await _repo.Remote.CallAsync("history.page", new()
+                    {
+                        Action = "pickable",
+                        Left = left,
+                        Right = right,
+                        Offset = commits.Count,
+                    });
+                    commits.AddRange(page.Commits.ConvertAll(RemoteRepository.ToCommit));
+                    if (!page.More || page.Commits.Count == 0)
+                        break;
+                }
+                return commits;
+            }
         }
 
         private void UpdatePickableCommits()
@@ -310,6 +392,34 @@ namespace SourceGit.ViewModels
             IsLoadingChanges = true;
             VisibleChanges = [];
             ChangeSelection = new(null);
+
+            if (!_repo.IsLocal)
+            {
+                _changes = [];
+                TotalChanges = 0;
+                var left = _based;
+                var right = _to;
+                _ = _repo.Remote.ReadAsync(async () =>
+                {
+                    try
+                    {
+                        var changes = await _repo.Remote.CompareAsync(left, right);
+                        if (!IsOpen || _based != left || _to != right)
+                            return;
+                        _changes = changes;
+                        TotalChanges = changes.Count;
+                        RefreshVisibleChanges();
+                        if (VisibleChanges.Count > 0)
+                            ChangeSelection = new(VisibleChanges.GetRange(0, 1));
+                    }
+                    finally
+                    {
+                        if (_based == left && _to == right)
+                            IsLoadingChanges = false;
+                    }
+                });
+                return;
+            }
 
             Task.Run(async () =>
             {
@@ -385,6 +495,7 @@ namespace SourceGit.ViewModels
         }
 
         private Repository _repo;
+        private bool _closed;
         private bool _isLoadingChanges = true;
         private bool _isLoadingPickableCommits = true;
         private bool _isViewChanges = true;

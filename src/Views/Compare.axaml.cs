@@ -16,10 +16,27 @@ namespace SourceGit.Views
             InitializeComponent();
         }
 
+        protected override void OnClosed(EventArgs e)
+        {
+            if (DataContext is ViewModels.Compare vm)
+                vm.Detach();
+            base.OnClosed(e);
+        }
+
         private void OnChangeContextRequested(object sender, ContextRequestedEventArgs e)
         {
             if (DataContext is ViewModels.Compare { ChangeSelection: { Count: > 0 } selection } vm)
             {
+                if (!vm.Repository.IsLocal)
+                {
+                    if (vm.IsOpen)
+                        RemoteMenus.Files(sender as Control, selection.Changes, history: vm.Repository,
+                            revision: vm.RightRevision, left: vm.LeftRevision,
+                            folder: selection.IsSingleFolder ? selection.SingleFolderPath : null);
+                    e.Handled = true;
+                    return;
+                }
+
                 var patch = new MenuItem();
                 patch.Header = App.Text("FileCM.SaveAsPatch");
                 patch.Icon = this.CreateMenuIcon("Icons.Save");
@@ -265,8 +282,8 @@ namespace SourceGit.Views
                 commits.Sort((l, r) => l.CommitterTime.CompareTo(r.CommitterTime));
 
                 var menu = new ContextMenu();
-                var hasCurrentHead = vm.BaseHead.IsCurrentHead || vm.ToHead.IsCurrentHead;
-                if (hasCurrentHead && listBox.Tag is Models.Commit { IsCurrentHead: false })
+                var hasCurrentHead = vm.BaseHead?.IsCurrentHead == true || vm.ToHead?.IsCurrentHead == true;
+                if (vm.IsOpen && vm.Repository.CanEdit && hasCurrentHead && listBox.Tag is Models.Commit { IsCurrentHead: false })
                 {
                     var cherryPick = new MenuItem();
                     cherryPick.Header = App.Text("CommitCM.CherryPickMultiple");
@@ -321,7 +338,7 @@ namespace SourceGit.Views
 
         private async void OnChangeCollectionViewKeyDown(object sender, KeyEventArgs e)
         {
-            if (DataContext is not ViewModels.Compare { ChangeSelection: { Count: > 0 } selection } vm)
+            if (DataContext is not ViewModels.Compare { IsOpen: true, ChangeSelection: { Count: > 0 } selection } vm)
                 return;
 
             var cmdKey = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;

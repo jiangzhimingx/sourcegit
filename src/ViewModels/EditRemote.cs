@@ -23,7 +23,7 @@ namespace SourceGit.ViewModels
             set
             {
                 if (SetProperty(ref _url, value, true))
-                    UseSSH = Models.Remote.IsSSH(value);
+                    UseSSH = _repo.IsLocal && Models.Remote.IsSSH(value);
             }
         }
 
@@ -61,9 +61,9 @@ namespace SourceGit.ViewModels
             _remote = remote;
             _name = remote.Name;
             _url = remote.URL;
-            _useSSH = Models.Remote.IsSSH(remote.URL);
+            _useSSH = repo.IsLocal && Models.Remote.IsSSH(remote.URL);
             _sshkey = remote.PrivateSSHKey;
-            ResetPushURL = true;
+            ResetPushURL = repo.IsLocal;
         }
 
         public static ValidationResult ValidateRemoteName(string name, ValidationContext ctx)
@@ -72,7 +72,7 @@ namespace SourceGit.ViewModels
             {
                 foreach (var remote in edit._repo.Remotes)
                 {
-                    if (remote != edit._remote && name == remote.Name)
+                    if (remote.Name != edit._remote.Name && name == remote.Name)
                         return new ValidationResult("A remote with given name already exists!!!");
                 }
             }
@@ -84,12 +84,14 @@ namespace SourceGit.ViewModels
         {
             if (ctx.ObjectInstance is EditRemote edit)
             {
-                if (!Models.Remote.IsValidURL(url))
+                if (!edit._repo.IsLocal && url == edit._remote.URL)
+                    return ValidationResult.Success;
+                if (!(edit._repo.IsLocal ? Models.Remote.IsValidURL(url) : Contracts.RemoteInfo.IsSupportedUrl(url)))
                     return new ValidationResult("Bad remote URL format!!!");
 
                 foreach (var remote in edit._repo.Remotes)
                 {
-                    if (remote != edit._remote && url == remote.URL)
+                    if (remote.Name != edit._remote.Name && url == remote.URL)
                         return new ValidationResult("A remote with the same url already exists!!!");
                 }
             }
@@ -110,9 +112,24 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
-            using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = $"Editing remote '{_remote.Name}' ...";
+            if (!_repo.IsLocal)
+            {
+                var reset = IsResetPushURLVisible && ResetPushURL;
+                if (_name == _remote.Name && _url == _remote.URL && !reset)
+                    return true;
 
+                return await _repo.Remote.WriteAsync(new()
+                {
+                    Action = "sync-edit-remote",
+                    Target = _remote.Name,
+                    Destination = _name,
+                    Url = _url == _remote.URL ? null : _url,
+                    Sync = new() { ResetPushUrl = reset },
+                });
+            }
+
+            using var lockWatcher = _repo.LockWatcher();
             if (_remote.Name != _name)
             {
                 var succ = await new Commands.Remote(_repo.FullPath).RenameAsync(_remote.Name, _name);

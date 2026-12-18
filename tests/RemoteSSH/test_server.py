@@ -69,7 +69,16 @@ class Session:
             return response["result"]
 
 
-class RemoteTests(unittest.TestCase):
+from check_conflicts import ConflictTests
+from check_index import IndexTests
+from check_lfs import LfsTests
+from check_media import MediaTests
+from check_refs import RefTests
+from check_sync import SyncTests
+from check_tools import ToolTests
+
+
+class RemoteTests(IndexTests, ConflictTests, RefTests, LfsTests, SyncTests, MediaTests, ToolTests, unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", *args], env=self.env, cwd=self.root).decode().strip()
 
@@ -98,7 +107,7 @@ class RemoteTests(unittest.TestCase):
         self.a = self.git("rev-parse", "HEAD")
         self.s = Session(SERVER, self.env)
         self.addCleanup(self.s.close)
-        self.assertEqual(self.s.call("session.hello", version=4)["version"], 4)
+        self.assertEqual(self.s.call("session.hello", version=5)["version"], 5)
 
     def open(self, write=False):
         info = self.s.call("repo.open", path=str(self.root), write=write)
@@ -461,7 +470,7 @@ class RemoteTests(unittest.TestCase):
         self.s.process.wait(timeout=15)
         self.s = Session(SERVER, self.env)
         self.addCleanup(self.s.close)
-        self.s.call("session.hello", version=4)
+        self.s.call("session.hello", version=5)
         self.open(True)
         self.assertEqual(self.call("operation.status", operationId=plan["operationId"])["state"], "succeeded")
         self.apply(plan, error=True)

@@ -28,14 +28,24 @@ namespace SourceGit.ViewModels
             Revision = revision;
             RemoteBranch = remoteBranch;
             Force = false;
-            CanTerminate = true;
+            if (repo.IsLocal)
+                CanTerminate = true;
         }
 
         public override async Task<bool> Sure()
         {
-            using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = $"Push {Revision.SHA.AsSpan(0, 10)} -> {RemoteBranch.FriendlyName} ...";
+            if (!_repo.IsLocal)
+                return await _repo.Remote.WriteAsync(new()
+                {
+                    Action = "sync-push-revision",
+                    Right = Revision.SHA,
+                    Target = RemoteBranch.Remote,
+                    Destination = $"refs/heads/{RemoteBranch.Name}",
+                    Force = Force,
+                });
 
+            using var lockWatcher = _repo.LockWatcher();
             var log = _repo.CreateLog("Push Revision");
             Use(log);
 

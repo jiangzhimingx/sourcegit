@@ -115,13 +115,15 @@
                        Text="{Binding Label}"
                        HorizontalAlignment="Right" VerticalAlignment="Center"
                        Margin="0,0,8,0"/>
-            <TextBox Grid.Column="1"
+            <v:RemotePathBox Grid.Column="1" Remote="{Binding Remote}" IsVisible="{Binding !IsLocal}"
+                             Height="28" CornerRadius="3" Watermark="{Binding Placeholder}" Text="{Binding Path, Mode=TwoWay}"/>
+            <TextBox Grid.Column="1" IsVisible="{Binding IsLocal}"
                      Height="28"
                      CornerRadius="3"
                      Watermark="{Binding Placeholder, Mode=OneWay}"
                      Text="{Binding Path, Mode=TwoWay}">
               <TextBox.InnerRightContent>
-                <Button Classes="icon_button" Width="30" Height="30" Click="SelectPath">
+                <Button Classes="icon_button" Width="30" Height="30" Click="SelectPath" IsVisible="{Binding IsLocal}">
                   <Path Data="{StaticResource Icons.Folder.Open}" Fill="{DynamicResource Brush.FG1}"/>
                 </Button>
               </TextBox.InnerRightContent>

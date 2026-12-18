@@ -33,12 +33,6 @@ namespace SourceGit.ViewModels
         [ObservableProperty] public partial bool CanSync { get; private set; }
         [ObservableProperty] public partial string Access { get; private set; }
         [ObservableProperty] public partial string State { get; private set; }
-        [ObservableProperty] public partial bool InProgress { get; private set; }
-        [ObservableProperty] public partial bool CanSkip { get; private set; }
-        [ObservableProperty] public partial string Action { get; private set; }
-        [ObservableProperty] public partial string Target { get; set; }
-        [ObservableProperty] public partial string[] Targets { get; private set; }
-        [ObservableProperty] public partial bool NewName { get; private set; }
 
         public Models.Commit CompareBase { get; set; }
 
@@ -51,7 +45,11 @@ namespace SourceGit.ViewModels
             _node = node;
             Profiles.CollectionChanged += OnProfilesChanged;
             _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
-            _timer.Tick += (_, _) => Invalidate();
+            _timer.Tick += (_, _) =>
+            {
+                Workspace?.TryAutoFetch();
+                Invalidate();
+            };
         }
 
         public void Connect() => Start(false);
@@ -139,6 +137,8 @@ namespace SourceGit.ViewModels
             Root = _directory = Parent = null;
             SelectedFolder = null;
             IsRepository = MoreFolders = false;
+            CloneSource = CloneFolder = null;
+            CreateBare = CloneRecursively = false;
             if (Workspace != null)
             {
                 _draft = Workspace.WorkingCopy.CommitMessage;
@@ -153,7 +153,6 @@ namespace SourceGit.ViewModels
             _repoId = null;
             _info = null;
             CompareBase = null;
-            CancelAction();
         }
 
         private void Invalidate()
@@ -185,6 +184,8 @@ namespace SourceGit.ViewModels
             var refreshHistory = force || info.Head != _info.Head || info.Branch != _info.Branch ||
                 !info.References.SequenceEqual(_info.References) || !info.StashEntries.SequenceEqual(_info.StashEntries);
             Update(info);
+            if (Workspace.WorkingCopy.UseAmend)
+                await Workspace.WorkingCopy.RefreshAmendAsync();
             if (refreshHistory)
                 await LoadHistoryAsync(false);
         }
@@ -192,7 +193,8 @@ namespace SourceGit.ViewModels
         private void Update(Reply info)
         {
             var refreshRefs = _info == null || info.Branch != _info.Branch || info.Head != _info.Head ||
-                !info.References.SequenceEqual(_info.References) || !info.Remotes.SequenceEqual(_info.Remotes);
+                !info.References.SequenceEqual(_info.References) || !info.Remotes.SequenceEqual(_info.Remotes) ||
+                !info.RemoteDetails.SequenceEqual(_info.RemoteDetails) || !info.Tracking.SequenceEqual(_info.Tracking);
             var refreshStashes = _info == null || !info.StashEntries.SequenceEqual(_info.StashEntries);
             var refreshModules = _info == null || !info.Submodules.SequenceEqual(_info.Submodules);
             var refreshWorktrees = _info == null || !info.Worktrees.SequenceEqual(_info.Worktrees);
@@ -200,8 +202,6 @@ namespace SourceGit.ViewModels
             Access = App.Text(CanWrite ? "RemoteSSH.Writable" : "RemoteSSH.ReadOnly");
             State = info.State;
             CanSync = CanWrite && AllowNetwork && info.Remotes.Length > 0 && State == "ready";
-            InProgress = State is not ("ready" or "bisect");
-            CanSkip = InProgress && State != "merge";
             Workspace.UpdateRemote(info, refreshRefs, refreshStashes, refreshModules, refreshWorktrees);
         }
 
@@ -311,50 +311,19 @@ namespace SourceGit.ViewModels
             return result.Changes.ConvertAll(Repository.ToChange);
         }
 
-        public void RequestAction(string action, string target = null)
-        {
-            if (!CanWrite || !Connected || Busy)
-                return;
-            if (action is "fetch" or "pull" or "push")
-            {
-                if (!CanSync)
-                    return;
-                if (target == null && _info.Remotes.Length == 1)
-                    target = _info.Remotes[0];
-            }
-            if (target == null && action is "branch" or "tag" or "fetch" or "pull" or "push")
-            {
-                NewName = action is "branch" or "tag";
-                Targets = NewName ? [] : _info.Remotes;
-                Target = Targets.FirstOrDefault();
-                Action = action;
-                return;
-            }
-            Write(new Query { Action = action, Target = target });
-        }
-
-        public void Execute()
-        {
-            if (Action == null || string.IsNullOrWhiteSpace(Target))
-                return;
-            Write(new Query { Action = Action, Target = Target });
-            CancelAction();
-        }
-
-        public void CancelAction()
-        {
-            Action = Target = null;
-            Targets = null;
-        }
-
         internal void StageFiles(List<Models.Change> changes, bool unstage)
         {
             if (!Connected || !CanWrite || changes.Count == 0)
                 return;
+            if (!unstage && changes.Count == 1 && Workspace.WorkingCopy.DetailContext is Conflict conflict && conflict.Matches(changes[0].Path))
+            {
+                _ = conflict.StageAsync();
+                return;
+            }
             if (changes.Count == 1 && Workspace.WorkingCopy.DetailContext is DiffContext diff && diff.Matches(changes[0].Path, unstage))
                 diff.StageRemote();
             else
-                Write(new Query { Action = unstage ? "unstage" : "stage", Paths = changes.Select(x => x.Path).ToArray() });
+                Write(new Query { Action = unstage ? "unstage" : "stage", Amend = unstage && Workspace.WorkingCopy.UseAmend, Paths = changes.Select(x => x.Path).ToArray() });
         }
 
         internal void Write(Query request) => _ = WriteAsync(request);
@@ -372,15 +341,23 @@ namespace SourceGit.ViewModels
                     Expected = request.Paths == null ? request.Expected ?? _info.Fingerprint : null,
                 });
                 var session = _session;
-                if (!await App.AskConfirmAsync(Location + "\n\n" + plan.Text) || session != _session)
+                if ((request.Action != "sync-auto-fetch" && !await App.AskConfirmAsync(Location + "\n\n" + plan.Text)) || session != _session)
                     return;
                 Writing = true;
+                var log = Workspace.CreateLog("SSH · " + request.Action);
+                log.AppendLine(plan.OperationId);
                 _unresolved = (session.Host, session.Port, Root, plan.OperationId);
                 try
                 {
-                    await CallAsync("working.apply", new Query { Ticket = plan.Ticket, OperationId = plan.OperationId });
+                    var result = await CallAsync("working.apply", new Query { Ticket = plan.Ticket, OperationId = plan.OperationId });
                     _unresolved = null;
                     succeeded = true;
+                    log.AppendLine(result.State);
+                    if (!string.IsNullOrWhiteSpace(result.Text))
+                    {
+                        log.AppendLine(result.Text);
+                        Workspace.SendNotification(result.Text);
+                    }
                     if (request.Action is "commit" or "amend")
                     {
                         Workspace.WorkingCopy.UseAmend = false;
@@ -390,11 +367,13 @@ namespace SourceGit.ViewModels
                 catch (RepositoryException e)
                 {
                     Error = e.Message;
+                    log.AppendLine($"Failed ({e.Code})");
                     if (e.Code is -32010 or -32013 or -32020)
                         _unresolved = null;
                 }
                 finally
                 {
+                    log.Complete();
                     Writing = false;
                     _dirty = true;
                 }
@@ -467,6 +446,13 @@ namespace SourceGit.ViewModels
             try
             {
                 await ReadAsync(action);
+                // A follow-up command needs the post-write snapshot. Coalesce any
+                // newer watcher events without chaining an unbounded series of awaits.
+                if (Connected && _dirty)
+                {
+                    _dirty = false;
+                    await ReadAsync(() => RefreshAsync(false));
+                }
             }
             finally
             {
@@ -474,7 +460,7 @@ namespace SourceGit.ViewModels
                 if (Connected && _dirty)
                 {
                     _dirty = false;
-                    Invalidate();
+                    Dispatcher.UIThread.Post(Invalidate);
                 }
             }
         }

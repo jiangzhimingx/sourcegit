@@ -26,6 +26,15 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "ref-delete-branches",
+                    Ref = new() { Names = [.. Targets.ConvertAll(x => x.FullName)] },
+                    Tips = [.. Targets.ConvertAll(x => x.Head)],
+                    Force = Force,
+                });
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = "Deleting multiple branches...";
 

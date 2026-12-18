@@ -844,7 +844,7 @@
   <x:String x:Key="Text.RemoteSSH.KeychainReadFailed" xml:space="preserve">无法读取已保存的密码。请解锁系统钥匙串或重新输入密码。</x:String>
   <x:String x:Key="Text.RemoteSSH.More" xml:space="preserve">加载更多</x:String>
   <x:String x:Key="Text.RemoteSSH.Name" xml:space="preserve">新分支或标签的名称</x:String>
-  <x:String x:Key="Text.RemoteSSH.Network" xml:space="preserve">允许使用服务器凭据推拉代码、添加或更新子模块</x:String>
+  <x:String x:Key="Text.RemoteSSH.Network" xml:space="preserve">允许联网同步、LFS、子模块和已配置的外部操作</x:String>
   <x:String x:Key="Text.RemoteSSH.New" xml:space="preserve">新建</x:String>
   <x:String x:Key="Text.RemoteSSH.NoKeychain" xml:space="preserve">系统钥匙串不可用。Linux 需安装 secret-tool 并启用 Secret Service。</x:String>
   <x:String x:Key="Text.RemoteSSH.Open" xml:space="preserve">连接 SSH 服务器</x:String>
@@ -857,6 +857,15 @@
   <x:String x:Key="Text.RemoteSSH.Refresh" xml:space="preserve">刷新</x:String>
   <x:String x:Key="Text.RemoteSSH.Remember" xml:space="preserve">记住连接</x:String>
   <x:String x:Key="Text.RemoteSSH.RememberPassword" xml:space="preserve">在系统钥匙串中记住密码</x:String>
+  <x:String x:Key="Text.RemoteSSH.Untrack" xml:space="preserve">停止跟踪并保留文件</x:String>
+  <x:String x:Key="Text.RemoteSSH.RenameFile" xml:space="preserve">重命名文件…</x:String>
+  <x:String x:Key="Text.GitLFS.UntrackPattern" xml:space="preserve">移除跟踪模式…</x:String>
+  <x:String x:Key="Text.GitLFS.Unavailable" xml:space="preserve">此服务器上无法使用 Git LFS。</x:String>
+  <x:String x:Key="Text.RemoteSSH.PreviewLimit" xml:space="preserve">预览上限为 8 MiB。可以使用另存为导出最大 32 MiB 的文件。</x:String>
+  <x:String x:Key="Text.RemoteSSH.Create" xml:space="preserve">在所选服务器目录中初始化或克隆仓库</x:String>
+  <x:String x:Key="Text.RemoteSSH.Bare" xml:space="preserve">裸仓库</x:String>
+  <x:String x:Key="Text.RemoteSSH.AIConfirm" xml:space="preserve">将当前分支、{1} 个文件的路径和暂存差异发送给 {0} 生成提交说明吗？</x:String>
+  <x:String x:Key="Text.RemoteSSH.TrustPrompt" xml:space="preserve">Git 检测到仓库属于其他用户。是否仅在此标签中信任 {0} 上的 {1}？Git 可能执行仓库配置指定的程序。</x:String>
   <x:String x:Key="Text.RemoteSSH.Resolve" xml:space="preserve">标记为已解决</x:String>
   <x:String x:Key="Text.RemoteSSH.Root" xml:space="preserve">Linux 服务器上的仓库绝对路径</x:String>
   <x:String x:Key="Text.RemoteSSH.Run" xml:space="preserve">预览操作…</x:String>

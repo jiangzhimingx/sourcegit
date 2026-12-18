@@ -227,13 +227,11 @@ namespace SourceGit.Views
                     CollectTagsInNode(n, selected);
             }
 
-            if (!repo.IsLocal)
+            if (!repo.IsLocal && selected.Count == 1)
             {
-                if (selected.Count == 1)
-                {
-                    var t = selected[0];
-                    RemoteMenus.Reference(listBox, repo, t.Name, "refs/tags/" + t.Name, t.SHA, false);
-                }
+                var t = selected[0];
+                RemoteMenus.Reference(listBox, repo, t.Name, "refs/tags/" + t.Name, t.SHA, false);
+                e.Handled = true;
                 return;
             }
 
@@ -429,10 +427,11 @@ namespace SourceGit.Views
 
                 var deleteMultiple = new MenuItem();
                 deleteMultiple.Header = App.Text("TagCM.DeleteMultiple", selected.Count);
+                deleteMultiple.IsEnabled = repo.CanEdit;
                 deleteMultiple.Icon = this.CreateMenuIcon("Icons.Clear");
                 deleteMultiple.Click += (_, ev) =>
                 {
-                    if (repo.CanCreatePopup())
+                    if (repo.CanManageLayout())
                         repo.ShowPopup(new ViewModels.DeleteMultipleTags(repo, selected));
 
                     ev.Handled = true;
@@ -470,7 +469,7 @@ namespace SourceGit.Views
 
         private void OnKeyDown(object sender, KeyEventArgs e)
         {
-            if (DataContext is ViewModels.Repository { IsLocal: false } && e.Key is Key.Delete or Key.Back)
+            if (DataContext is ViewModels.Repository { CanEdit: false } && e.Key is Key.Delete or Key.Back)
                 return;
 
             if (e.Key == Key.F && e.KeyModifiers == (OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control))
@@ -499,7 +498,7 @@ namespace SourceGit.Views
                 }
                 else if (tags.Count > 1)
                 {
-                    if (repo.CanCreatePopup())
+                    if (repo.CanManageLayout())
                         repo.ShowPopup(new ViewModels.DeleteMultipleTags(repo, tags));
                 }
 

@@ -22,7 +22,10 @@ namespace SourceGit.Views
             {
                 if (!vm.IsLocal)
                 {
-                    RemoteMenus.Files(sender as Control, selection.Changes);
+                    RemoteMenus.Files(sender as Control, selection.Changes, history: vm.Repository,
+                        revision: (vm.EndPoint as Models.Commit)?.SHA ?? "",
+                        folder: selection.IsSingleFolder ? selection.SingleFolderPath : null,
+                        left: (vm.StartPoint as Models.Commit)?.SHA ?? "");
                     e.Handled = true;
                     return;
                 }

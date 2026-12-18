@@ -8,7 +8,7 @@ namespace SourceGit.Models
     {
         public bool IsRemote { get; init; }
         public bool CanStageHunks => IsLocalChange || SupportsRemoteHunks;
-        public bool CanDiscard => IsLocalChange && IsUnstaged;
+        public bool CanDiscard => CanStageHunks && IsUnstaged;
         internal bool SupportsRemoteHunks { get; set; }
         public bool IsLocalChange => !IsRemote && _revisions.Count == 0;
         public bool IsUnstaged => _isUnstaged;

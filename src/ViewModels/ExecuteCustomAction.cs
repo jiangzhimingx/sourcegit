@@ -41,6 +41,8 @@ namespace SourceGit.ViewModels
         public string Label { get; set; }
         public string Placeholder { get; set; }
         public bool IsFolder { get; set; }
+        public RemoteRepository Remote { get; init; }
+        public bool IsLocal => Remote == null;
 
         public string Path
         {
@@ -191,7 +193,7 @@ namespace SourceGit.ViewModels
                         ControlParameters.Add(new CustomActionControlTextBox(ctl.Label, ctl.Description, PrepareStringByTarget(ctl.StringValue), ctl.StringFormatter));
                         break;
                     case Models.CustomActionControlType.PathSelector:
-                        ControlParameters.Add(new CustomActionControlPathSelector(ctl.Label, ctl.Description, ctl.BoolValue, PrepareStringByTarget(ctl.StringValue)));
+                        ControlParameters.Add(new CustomActionControlPathSelector(ctl.Label, ctl.Description, ctl.BoolValue, PrepareStringByTarget(ctl.StringValue)) { Remote = _repo.Remote });
                         break;
                     case Models.CustomActionControlType.CheckBox:
                         ControlParameters.Add(new CustomActionControlCheckBox(ctl.Label, ctl.Description, ctl.StringValue, ctl.BoolValue));
@@ -221,6 +223,9 @@ namespace SourceGit.ViewModels
                 cmdline = cmdline.Replace($"${i + 1}", param.GetValue());
             }
 
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new() { Action = "tool-custom", Target = CustomAction.Executable, Message = cmdline });
+
             var log = _repo.CreateLog(CustomAction.Name);
             Use(log);
 
@@ -237,7 +242,7 @@ namespace SourceGit.ViewModels
 
         private string PrepareStringByTarget(string org)
         {
-            var repoPath = OperatingSystem.IsWindows() ? _repo.FullPath.Replace("/", "\\") : _repo.FullPath;
+            var repoPath = !_repo.IsLocal ? _repo.Remote.Root : OperatingSystem.IsWindows() ? _repo.FullPath.Replace("/", "\\") : _repo.FullPath;
             org = org.Replace("${REPO}", repoPath);
 
             if (Target is Models.Branch { IsDetachedHead: false } targetBranch)

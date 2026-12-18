@@ -1,6 +1,6 @@
 # 迁移清单
 
-[返回设计首页](README.md) · [实施与验收](delivery.md) · [统计口径](evidence.md)
+[当前实现与限制](parity.md) · [返回设计首页](README.md) · [实施与验收](delivery.md) · [统计口径](evidence.md)
 
 ## 命令文件逐项归属
 

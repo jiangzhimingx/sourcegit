@@ -48,3 +48,4 @@ src/Properties/launchSettings.json
 
 # Local Remote SSH server builds and checksum manifests
 /servers/
+/tests/RemoteSSH/__pycache__/

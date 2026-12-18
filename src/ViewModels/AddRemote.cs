@@ -23,7 +23,7 @@ namespace SourceGit.ViewModels
             set
             {
                 if (SetProperty(ref _url, value, true))
-                    UseSSH = Models.Remote.IsSSH(value);
+                    UseSSH = _repo.IsLocal && Models.Remote.IsSSH(value);
             }
         }
 
@@ -50,6 +50,8 @@ namespace SourceGit.ViewModels
             set;
         } = false;
 
+        public bool CanFetch => _repo.IsLocal || _repo.Remote.AllowNetwork;
+
         public AddRemote(Repository repo)
         {
             _repo = repo;
@@ -71,7 +73,7 @@ namespace SourceGit.ViewModels
         {
             if (ctx.ObjectInstance is AddRemote add)
             {
-                if (!Models.Remote.IsValidURL(url))
+                if (!(add._repo.IsLocal ? Models.Remote.IsValidURL(url) : Contracts.RemoteInfo.IsSupportedUrl(url)))
                     return new ValidationResult("Bad remote URL format!!!");
 
                 var exists = add._repo.Remotes.Find(x => x.URL == url);
@@ -95,9 +97,17 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
-            using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = "Adding remote ...";
+            if (!_repo.IsLocal)
+                return await _repo.Remote.WriteAsync(new()
+                {
+                    Action = "sync-add-remote",
+                    Target = _name,
+                    Url = _url,
+                    Sync = new() { InitialFetch = CanFetch, NoTags = FetchWithoutTags },
+                });
 
+            using var lockWatcher = _repo.LockWatcher();
             var log = _repo.CreateLog("Add Remote");
             Use(log);
 

@@ -22,7 +22,7 @@ namespace SourceGit.ViewModels
             get => _selectedRemote;
             set
             {
-                if (SetProperty(ref _selectedRemote, value))
+                if (SetProperty(ref _selectedRemote, value) && value != null)
                     PostRemoteSelected();
             }
         }
@@ -61,7 +61,8 @@ namespace SourceGit.ViewModels
         {
             _repo = repo;
             Current = repo.CurrentBranch;
-            CanTerminate = true;
+            if (repo.IsLocal)
+                CanTerminate = true;
 
             DealWithLocalChanges = Preferences.Instance.UseStashAndReapplyByDefault ?
                 Models.DealWithLocalChanges.StashAndReapply :
@@ -85,7 +86,7 @@ namespace SourceGit.ViewModels
             else
             {
                 Models.Remote autoSelectedRemote = null;
-                if (!string.IsNullOrEmpty(Current.Upstream))
+                if (Current.Upstream?.StartsWith("refs/remotes/", StringComparison.Ordinal) == true)
                 {
                     var remoteNameEndIdx = Current.Upstream.IndexOf('/', 13);
                     if (remoteNameEndIdx > 0)
@@ -114,6 +115,24 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (!_repo.IsLocal)
+            {
+                ProgressDescription = $"Pulling {_selectedBranch.FriendlyName} ...";
+                return await _repo.Remote.WriteAsync(new()
+                {
+                    Action = "sync-pull",
+                    Target = _selectedRemote.Name,
+                    SourceRef = _selectedBranch.FullName,
+                    Destination = Current.FullName,
+                    Sync = new()
+                    {
+                        UseRebase = UseRebase,
+                        AutoStash = HasLocalChanges && DealWithLocalChanges == Models.DealWithLocalChanges.StashAndReapply,
+                        DiscardChanges = HasLocalChanges && DealWithLocalChanges == Models.DealWithLocalChanges.Discard,
+                    },
+                });
+            }
+
             using var lockWatcher = _repo.LockWatcher();
 
             var log = _repo.CreateLog("Pull");

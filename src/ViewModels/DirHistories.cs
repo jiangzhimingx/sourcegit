@@ -50,6 +50,43 @@ namespace SourceGit.ViewModels
             _repo = repo;
             _detail = new CommitDetail(repo, null);
             _detail.SearchChangeFilter = dir;
+            if (repo.Remote is { } remote)
+            {
+                _ = remote.ReadAsync(async () =>
+                {
+                    try
+                    {
+                        var tip = string.IsNullOrEmpty(revision) ? repo.CurrentBranch?.Head : revision;
+                        if (string.IsNullOrEmpty(tip))
+                            return;
+                        var commits = new List<Models.Commit>();
+                        while (remote.Workspace == repo && commits.Count < 10000)
+                        {
+                            var result = await remote.CallAsync("history.page", new()
+                            {
+                                Path = dir.TrimEnd('/'),
+                                Right = tip,
+                                DateOrder = true,
+                                Offset = commits.Count,
+                            });
+                            commits.AddRange(result.Commits.ConvertAll(RemoteRepository.ToCommit));
+                            if (!result.More || result.Commits.Count == 0)
+                                break;
+                        }
+                        if (remote.Workspace == repo)
+                        {
+                            Commits = commits;
+                            if (commits.Count > 0)
+                                SelectedCommit = commits[0];
+                        }
+                    }
+                    finally
+                    {
+                        IsLoading = false;
+                    }
+                });
+                return;
+            }
 
             Task.Run(async () =>
             {
@@ -113,13 +150,22 @@ namespace SourceGit.ViewModels
             _repo.NavigateToCommit(commit.SHA);
         }
 
-        public string GetCommitFullMessage(Models.Commit commit)
+        public async Task<string> GetCommitFullMessageAsync(Models.Commit commit)
         {
             var sha = commit.SHA;
             if (_cachedCommitFullMessage.TryGetValue(sha, out var msg))
                 return msg;
 
-            msg = new Commands.QueryCommitFullMessage(_repo.FullPath, sha).GetResult();
+            if (_repo.Remote is { } remote)
+            {
+                if (remote.Workspace != _repo)
+                    return commit.Subject;
+                await remote.ReadAsync(async () =>
+                    msg = (await remote.CallAsync("history.detail", new() { Right = sha })).Text);
+                msg ??= commit.Subject;
+            }
+            else
+                msg = new Commands.QueryCommitFullMessage(_repo.FullPath, sha).GetResult();
             _cachedCommitFullMessage[sha] = msg;
             return msg;
         }

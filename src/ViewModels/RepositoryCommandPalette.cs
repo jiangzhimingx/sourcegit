@@ -20,6 +20,15 @@ namespace SourceGit.ViewModels
             Action = action;
         }
 
+        public RepositoryCommandPaletteCmd(string labelKey, string keyword, string icon, Func<ICommandPalette> create)
+        {
+            Label = $"{App.Text(labelKey)}...";
+            Keyword = keyword;
+            Icon = icon;
+            CloseBeforeExec = false;
+            Action = () => create().Open();
+        }
+
         public RepositoryCommandPaletteCmd(string labelKey, string keyword, string icon, ICommandPalette child)
         {
             Label = $"{App.Text(labelKey)}...";
@@ -57,12 +66,12 @@ namespace SourceGit.ViewModels
         public RepositoryCommandPalette(Repository repo)
         {
             // Sub-CommandPalettes
-            _cmds.Add(new("Blame", "blame", "Blame", new BlameCommandPalette(repo.FullPath)));
+            _cmds.Add(new("Blame", "blame", "Blame", () => repo.IsLocal ? new BlameCommandPalette(repo.FullPath) : new BlameCommandPalette(repo)));
             _cmds.Add(new("Checkout", "checkout", "Check", new CheckoutCommandPalette(repo)));
             _cmds.Add(new("Compare", "compare", "Compare", new CompareCommandPalette(repo, null)));
-            _cmds.Add(new("FileHistory", "history", "Histories", new FileHistoryCommandPalette(repo.FullPath)));
+            _cmds.Add(new("FileHistory", "history", "Histories", () => repo.IsLocal ? new FileHistoryCommandPalette(repo.FullPath) : new FileHistoryCommandPalette(repo)));
             _cmds.Add(new("Merge", "merge", "Merge", new MergeCommandPalette(repo)));
-            _cmds.Add(new("OpenFile", "open", "OpenWith", new OpenFileCommandPalette(repo.FullPath)));
+            _cmds.Add(new("OpenFile", "open", "OpenWith", () => repo.IsLocal ? new OpenFileCommandPalette(repo.FullPath) : new OpenFileCommandPalette(repo)));
             _cmds.Add(new("Repository.CustomActions", "custom actions", "Action", new ExecuteCustomActionCommandPalette(repo)));
 
             // Raw-Actions

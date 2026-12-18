@@ -9,6 +9,7 @@ public sealed partial class RepositorySession : IRepositorySession
     private string _id;
     private string _common;
     private string _gitDir;
+    private bool _bare;
     private bool _write;
     private bool _network;
     private readonly List<FileSystemWatcher> _watchers = [];
@@ -25,15 +26,35 @@ public sealed partial class RepositorySession : IRepositorySession
             throw new RepositoryException("Invalid repository session.", -32001);
         if (query.Path != null)
             ValidatePath(query.Path);
+        if (_bare && (query.Module != null || method.StartsWith("index.", StringComparison.Ordinal) ||
+            method.StartsWith("conflict.", StringComparison.Ordinal) || method.StartsWith("lfs.", StringComparison.Ordinal) ||
+            method is "history.blame" or "tool.template" ||
+            (method is "diff.open" or "media.read" or "media.blame" or "media.patch" or "history.compare"
+                && (string.IsNullOrEmpty(query.Right) || query.Left is { Length: 0 }))))
+            throw new RepositoryException("This operation requires a working tree.");
         if (query.Module != null)
             return await ReadModuleRevisionAsync(method, query, cancellation);
+        if (method.StartsWith("index.", StringComparison.Ordinal))
+            return await ReadIndexAsync(method, query, cancellation);
+        if (method.StartsWith("conflict.", StringComparison.Ordinal))
+            return await ReadConflictAsync(method, query, cancellation);
+        if (method.StartsWith("ref.", StringComparison.Ordinal))
+            return await ReadRefAsync(method, query, cancellation);
+        if (method.StartsWith("sync.", StringComparison.Ordinal))
+            return await ReadSyncAsync(method, query, cancellation);
+        if (method.StartsWith("lfs.", StringComparison.Ordinal))
+            return await ReadLfsAsync(method, query, cancellation);
+        if (method.StartsWith("media.", StringComparison.Ordinal))
+            return await ReadMediaAsync(method, query, cancellation);
+        if (method.StartsWith("tool.", StringComparison.Ordinal))
+            return await ReadToolAsync(method, query, cancellation);
         return method switch
         {
             "repo.refresh" => await RefreshAsync(cancellation),
             "history.file" => await FileHistoryAsync(query, cancellation),
             "history.page" => await HistoryAsync(query, cancellation),
             "history.compare" => await CompareAsync(query, cancellation),
-            "history.detail" => new() { Text = await Run(["show", "--no-patch", "--format=%B", Oid(query.Right)], cancellation) },
+            "history.detail" => new() { Text = await Run(["show", "--no-show-signature", "--no-patch", "--format=%B", Oid(query.Right)], cancellation) },
             "history.tree" => await TreeAsync(query, cancellation),
             "history.files" => new() { Text = await Run(["ls-tree", "-rz", "--name-only", Oid(query.Right)], cancellation) },
             "history.blob" => new() { Text = await Run(["cat-file", "blob", $"{Oid(query.Right)}:{ValidatePath(query.Path)}"], cancellation) },
@@ -50,9 +71,14 @@ public sealed partial class RepositorySession : IRepositorySession
     {
         if (string.IsNullOrEmpty(q.Path) || !Path.IsPathFullyQualified(q.Path) || !Directory.Exists(q.Path))
             throw new RepositoryException("Enter an existing absolute repository root.", -32011);
-        var candidate = new Git(q.Path);
-        string root = (await candidate.RunAsync(["rev-parse", "--show-toplevel"], ct)).TrimEnd('\n');
-        if (Path.TrimEndingDirectorySeparator(Path.GetFullPath(q.Path)) != root)
+        var requested = Path.TrimEndingDirectorySeparator(Path.GetFullPath(q.Path));
+        if (q.TrustDirectory && (requested.Contains('*') || requested.Any(char.IsControl)))
+            throw Invalid();
+        // Never modify global trust or extend it to other tabs on this connection.
+        var candidate = new Git(q.Path) { TrustedDirectory = q.TrustDirectory ? requested : null };
+        _bare = (await candidate.RunAsync(["rev-parse", "--is-bare-repository"], ct)).Trim() == "true";
+        string root = (await candidate.RunAsync(["rev-parse", _bare ? "--absolute-git-dir" : "--show-toplevel"], ct)).TrimEnd('\n');
+        if (requested != root)
             throw new RepositoryException($"Open the exact repository root: {root}", -32011);
 
         _git = candidate;
@@ -70,7 +96,7 @@ public sealed partial class RepositorySession : IRepositorySession
             Changed?.Invoke();
         });
         Watch(root);
-        if (_common != Path.Combine(root, ".git"))
+        if (_common != root && _common != Path.Combine(root, ".git"))
             Watch(_common);
         if (_gitDir != _common)
             Watch(_gitDir);
@@ -123,41 +149,53 @@ public sealed partial class RepositorySession : IRepositorySession
     private async Task<Reply> RefreshAsync(CancellationToken ct)
     {
         var status = await StatusAsync(ct);
-        var stashes = await Run(["stash", "list", "--format=%gd%x00%H%x00%s%x00%P%x00%ct", "-100"], ct);
+        var stashes = _bare ? "" : await Run(["stash", "list", "--format=%gd%x00%H%x00%s%x00%P%x00%ct", "-100"], ct);
         var records = status.Split('\0');
         var branch = records.First(x => x.StartsWith("# branch.head ", StringComparison.Ordinal))[14..];
         var head = records.First(x => x.StartsWith("# branch.oid ", StringComparison.Ordinal))[13..];
         string[] Lines(string s) => s.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         var refs = new List<Reference>();
-        var listing = await Run(["for-each-ref", "--format=%(refname)%00%(objectname)%00%(*objectname)%00%(upstream)%00%(creatordate:unix)",
+        var listing = await Run(["for-each-ref", "--format=%(refname)%00%(objectname)%00%(*objectname)%00%(upstream)%00%(creatordate:unix)%00%(taggername)%00%(taggeremail)%00%(if)%(tag)%(then)%(subject)%(end)",
             "refs/heads", "refs/remotes", "refs/tags"], ct);
         foreach (var line in Lines(listing))
         {
             var fields = line.Split('\0');
             ulong.TryParse(fields[4], out var time);
-            refs.Add(new(fields[0], fields[2].Length > 0 ? fields[2] : fields[1], fields[3], time));
+            refs.Add(new(fields[0], fields[2].Length > 0 ? fields[2] : fields[1], fields[3], time,
+                fields[2].Length > 0, fields[5].Length > 0 ? fields[5] + "±" + fields[6].Trim('<', '>') : null,
+                fields[7].Length == 0 ? null : fields[7]));
         }
         var changes = GitChanges.Status(status);
         var entries = Lines(stashes).Select(line => line.Split('\0')).ToList();
-        return new()
+        return await WithSyncAsync(new Reply
         {
             RepoId = _id,
+            Bare = _bare,
             Epoch = Interlocked.Read(ref _epoch),
             Head = head,
             Branch = branch,
             State = InProgress(),
             Changes = changes,
-            Submodules = await ReadModulesAsync(changes, ct),
+            Submodules = _bare ? [] : await ReadModulesAsync(changes, ct),
             Worktrees = await ReadWorktreesAsync(ct),
             References = refs,
             Remotes = Lines(await Run(["remote"], ct)),
             StashEntries = entries.ConvertAll(x => new StashEntry(x[0], x[1], x[3], ulong.Parse(x[4]), x[2])),
-            Fingerprint = Hash(status + stashes)
-        };
+            Fingerprint = Hash(status + stashes),
+            Progress = await ReadProgressAsync(ct),
+            Tools = await ToolStateAsync(ct)
+        }, ct);
     }
 
-    private Task<string> StatusAsync(CancellationToken ct)
-        => Run(["status", "--porcelain=v2", "--branch", "-z", "-uall", "--ignore-submodules=none"], ct);
+    private async Task<string> StatusAsync(CancellationToken ct)
+    {
+        if (!_bare)
+            return await Run(["status", "--porcelain=v2", "--branch", "-z", "-uall", "--ignore-submodules=none"], ct);
+
+        var head = (await Run(["rev-parse", "--revs-only", "HEAD"], ct)).Trim();
+        var branch = (await _git.RunAsync(["symbolic-ref", "-q", "--short", "HEAD"], ct, diffExit: true)).Trim();
+        return $"# branch.oid {(head.Length == 0 ? "(initial)" : head)}\0# branch.head {(branch.Length == 0 ? "(detached)" : branch)}\0";
+    }
 
     private string InProgress()
     {
@@ -192,6 +230,8 @@ public sealed partial class RepositorySession : IRepositorySession
                 throw new RepositoryException("Expected a commit ID.");
             args.Add(Oid((await Run(["rev-parse", "--verify", $"{q.Search}^{{commit}}"], ct)).Trim()));
         }
+        else if (q.Action == "pickable")
+            args.AddRange(["--cherry-pick", "--right-only", "--no-merges", $"{Oid(q.Left)}...{Oid(q.Right)}"]);
         else if (q.Right != null)
             args.Add(Oid(q.Right));
         else if (q.Tips != null)
@@ -219,9 +259,9 @@ public sealed partial class RepositorySession : IRepositorySession
         return new() { Commits = commits, More = fields.Length > 2201 };
     }
 
-    private async Task<Reply> FileHistoryAsync(Query q, CancellationToken ct)
+    private async Task<Reply> FileHistoryAsync(Query q, CancellationToken ct, int limit = 10000)
     {
-        var args = new List<string> { "log", "--no-show-signature", "--date-order", "-10000", "--no-decorate",
+        var args = new List<string> { "log", "--no-show-signature", "--date-order", $"-{limit}", "--no-decorate",
             "--format=%x00%H%x00%P%x00%aN%x00%aE%x00%at%x00%s", "-z", "--follow", "--name-status" };
         if (q.Right != null)
             args.Add(Oid(q.Right));
@@ -281,6 +321,11 @@ public sealed partial class RepositorySession : IRepositorySession
 
     private async Task<Reply> CompareAsync(Query q, CancellationToken ct)
     {
+        if ((q.Left is { Length: 0 } && q.Right != null) || (q.Right is { Length: 0 } && q.Left != null))
+        {
+            var tip = Oid(q.Left is { Length: 0 } ? q.Right : q.Left);
+            return new() { Changes = await GitChanges.CompareAsync(_git, q.Left is { Length: 0 } ? "" : tip, q.Right is { Length: 0 } ? "" : tip, q.Path, ct) };
+        }
         var right = Oid(q.Right);
         if (q.Left != null)
             return new() { Changes = await GitChanges.CompareAsync(_git, Oid(q.Left), right, q.Path, ct) };
@@ -296,14 +341,27 @@ public sealed partial class RepositorySession : IRepositorySession
         if (q.Right != null)
         {
             change = (await CompareAsync(q with { Path = null }, ct)).Changes.Find(x => x.Path == path);
-            if (q.Left == null)
-                args = ["show", "--format=", "--no-color", "--no-ext-diff", "--no-textconv", "--full-index", Oid(q.Right)];
+            if (q.Left is { Length: 0 })
+                args.AddRange(["-R", Oid(q.Right)]);
+            else if (q.Right is { Length: 0 })
+                args.Add(Oid(q.Left));
+            else if (q.Left == null)
+                args = ["show", "--no-show-signature", "--format=", "--no-color", "--no-ext-diff", "--no-textconv", "--full-index", Oid(q.Right)];
             else
                 args.AddRange([Oid(q.Left), Oid(q.Right)]);
         }
         else
         {
-            change = GitChanges.Status(await StatusAsync(ct)).Find(x => x.Path == path);
+            if (q.Amend)
+            {
+                if (!q.Staged)
+                    throw Invalid();
+                var amend = await AmendIndexAsync(ct);
+                change = amend.Changes.Find(x => x.Path == path);
+                args.Add(amend.Text);
+            }
+            else
+                change = GitChanges.Status(await StatusAsync(ct)).Find(x => x.Path == path);
             if (q.Staged)
                 args.Add("--cached");
         }

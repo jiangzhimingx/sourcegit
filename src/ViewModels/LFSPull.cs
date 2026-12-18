@@ -21,6 +21,9 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return remote.Workspace == _repo && await remote.WriteAsync(new() { Action = "lfs-pull", Target = SelectedRemote.Name });
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = "Pull LFS objects from remote ...";
 

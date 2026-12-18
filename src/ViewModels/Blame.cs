@@ -22,7 +22,7 @@ namespace SourceGit.ViewModels
             set
             {
                 if (SetProperty(ref _ignoreWhitespace, value))
-                    SetBlameData(_navigationHistory[0]);
+                    SetBlameData(_navigationHistory[_navigationActiveIndex]);
             }
         }
 
@@ -68,15 +68,31 @@ namespace SourceGit.ViewModels
             var sha = commit.SHA.Substring(0, 10);
             _repo = repo;
             _navigationHistory.Add(new RevisionInfo(file, sha));
+            SetBlameData(_navigationHistory[_navigationActiveIndex]);
+        }
+
+        internal Blame(Repository repo, string file, string revision)
+        {
+            _ssh = repo;
+            _navigationHistory.Add(new RevisionInfo(file, revision));
             SetBlameData(_navigationHistory[0]);
         }
 
-        public string GetCommitMessage(string sha)
+        public async Task<string> GetCommitMessageAsync(string sha)
         {
             if (_commitMessages.TryGetValue(sha, out var msg))
                 return msg;
 
-            msg = new Commands.QueryCommitFullMessage(_repo, sha).GetResult();
+            if (_ssh != null)
+            {
+                if (_ssh.Remote.Workspace != _ssh)
+                    return sha;
+                await _ssh.Remote.ReadAsync(async () =>
+                    msg = (await _ssh.Remote.CallAsync("history.detail", new() { Right = sha })).Text);
+                msg ??= sha;
+            }
+            else
+                msg = new Commands.QueryCommitFullMessage(_repo, sha).GetResult();
             _commitMessages[sha] = msg;
             return msg;
         }
@@ -106,12 +122,18 @@ namespace SourceGit.ViewModels
         public void GotoPrevRevision()
         {
             if (_prevRevision != null)
-                NavigateToCommit(_file, _prevRevision.SHA.Substring(0, 10), true);
+                NavigateToCommit(_previousFile ?? _file, _ssh == null ? _prevRevision.SHA[..10] : _prevRevision.SHA, true);
         }
 
         public void NavigateToCommit(string file, string sha, bool changeBlame)
         {
-            if (App.GetLauncher() is { Pages: { } pages })
+            if (_ssh != null)
+            {
+                if (_ssh.Remote.Workspace != _ssh)
+                    return;
+                _ssh.NavigateToCommit(sha);
+            }
+            else if (App.GetLauncher() is { Pages: { } pages })
             {
                 foreach (var page in pages)
                 {
@@ -123,7 +145,7 @@ namespace SourceGit.ViewModels
                 }
             }
 
-            if (!changeBlame || Revision.SHA.StartsWith(sha, StringComparison.Ordinal))
+            if (!changeBlame || (File == file && Revision?.SHA.StartsWith(sha, StringComparison.Ordinal) == true))
                 return;
 
             var count = _navigationHistory.Count;
@@ -140,20 +162,70 @@ namespace SourceGit.ViewModels
 
         private void NavigateToCommit(RevisionInfo rev)
         {
-            if (App.GetLauncher() is { Pages: { } pages })
+            NavigateToCommit(rev.File, rev.SHA, false);
+            if (File != rev.File || Revision?.SHA.StartsWith(rev.SHA, StringComparison.Ordinal) != true)
+                SetBlameData(rev);
+        }
+
+        private static Models.BlameData MapBlame(Contracts.Reply reply)
+        {
+            if (reply.State == "binary")
+                return new() { IsBinary = true };
+
+            var data = new Models.BlameData { Content = reply.Text };
+            var remaining = reply.Text.AsSpan().Count('\n') + 1;
+            if (remaining > 200000)
+                throw new Contracts.RepositoryException("Blame exceeds the preview limit.", -32030);
+            foreach (var group in reply.Blame)
             {
-                foreach (var page in pages)
+                if (group.Lines <= 0 || group.Lines > remaining || group.Oid?.Length is not (40 or 64) ||
+                    group.Time > 253402300799)
+                    throw new Contracts.RepositoryException("Invalid blame data.");
+                remaining -= group.Lines;
+                for (int i = 0; i < group.Lines; i++)
                 {
-                    if (page.Data is Repository repo && repo.FullPath.Equals(_repo))
+                    data.LineInfos.Add(new()
                     {
-                        repo.NavigateToCommit(rev.SHA);
-                        break;
-                    }
+                        IsFirstInGroup = i == 0,
+                        CommitSHA = group.Oid,
+                        File = group.Path,
+                        Author = group.Author,
+                        Timestamp = group.Time,
+                    });
                 }
             }
+            return data;
+        }
 
-            if (!Revision.SHA.StartsWith(rev.SHA, StringComparison.Ordinal))
-                SetBlameData(rev);
+        private async Task LoadRemoteAsync(RevisionInfo rev, CancellationToken token)
+        {
+            try
+            {
+                var reply = await _ssh.Remote.CallAsync("media.blame", new()
+                {
+                    Path = rev.File,
+                    Right = rev.SHA,
+                    IgnoreWhitespace = _ignoreWhitespace,
+                });
+                if (token.IsCancellationRequested)
+                    return;
+                var data = await Task.Run(() => MapBlame(reply));
+                if (token.IsCancellationRequested)
+                    return;
+
+                Models.Commit CommitAt(int i) => reply.Versions?.Count > i
+                    ? new() { SHA = reply.Versions[i].Oid, Subject = reply.Versions[i].Subject }
+                    : null;
+                Revision = CommitAt(0);
+                PrevRevision = CommitAt(1);
+                _previousFile = PrevRevision != null ? reply.Versions[1].Change.Path : null;
+                Data = data;
+            }
+            finally
+            {
+                if (!token.IsCancellationRequested && Data == null)
+                    Data = new Models.BlameData { IsBinary = true };
+            }
         }
 
         private void SetBlameData(RevisionInfo rev)
@@ -165,6 +237,16 @@ namespace SourceGit.ViewModels
             var token = _cancellationSource.Token;
 
             File = rev.File;
+            if (_ssh != null)
+            {
+                if (_ssh.Remote.Workspace != _ssh)
+                    return;
+                Data = null;
+                Revision = null;
+                PrevRevision = null;
+                _ = _ssh.Remote.ReadAsync(() => LoadRemoteAsync(rev, token));
+                return;
+            }
 
             Task.Run(async () =>
             {
@@ -215,6 +297,8 @@ namespace SourceGit.ViewModels
             }
         }
 
+        private readonly Repository _ssh;
+        private string _previousFile;
         private string _repo;
         private string _file;
         private bool _ignoreWhitespace = false;

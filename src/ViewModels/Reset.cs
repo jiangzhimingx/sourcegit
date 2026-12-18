@@ -30,6 +30,15 @@ namespace SourceGit.ViewModels
 
         public override async Task<bool> Sure()
         {
+            if (_repo.Remote is { } remote)
+                return await remote.WriteAsync(new()
+                {
+                    Action = "ref-reset",
+                    Left = Current.Head,
+                    Right = To.SHA,
+                    Ref = new() { Mode = SelectedMode.Arg },
+                });
+
             using var lockWatcher = _repo.LockWatcher();
             ProgressDescription = $"Reset current branch to {To.SHA} ...";
 

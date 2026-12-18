@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -8,6 +9,14 @@ namespace SourceGit.ViewModels
 {
     public class LFSLocks : ObservableObject
     {
+        public bool IsRemote => !_repo.IsLocal;
+
+        public string Error
+        {
+            get => _error;
+            private set => SetProperty(ref _error, value);
+        }
+
         public bool HasValidUserName
         {
             get => _hasValidUsername;
@@ -41,6 +50,12 @@ namespace SourceGit.ViewModels
             _repo = repo;
             _remote = remote;
 
+            if (IsRemote)
+            {
+                _ = LoadRemoteAsync();
+                return;
+            }
+
             Task.Run(async () =>
             {
                 _userName = await new Commands.Config(repo.FullPath).GetAsync("user.name").ConfigureAwait(false);
@@ -55,10 +70,53 @@ namespace SourceGit.ViewModels
             });
         }
 
+        private async Task LoadRemoteAsync()
+        {
+            var remote = _repo.Remote;
+            if (remote.Workspace != _repo)
+                return;
+            IsLoading = true;
+            HasValidUserName = false;
+            await remote.ReadAsync(async () =>
+            {
+                var result = await remote.CallAsync("lfs.locks", new() { Target = _remote });
+                _myLockIds = result.LfsLocks.Where(x => x.IsMine).Select(x => x.Id).ToHashSet();
+                _cachedLocks = result.LfsLocks.ConvertAll(x => new Models.LFSLock
+                {
+                    ID = x.Id,
+                    Path = x.Path,
+                    Owner = new Models.LFSLockOwner { Name = x.Owner },
+                });
+                UpdateVisibleLocks();
+                HasValidUserName = true;
+            });
+            Error = HasValidUserName ? null : remote.Error;
+            IsLoading = false;
+        }
+
+        private async Task UnlockRemoteAsync(string[] ids, bool force)
+        {
+            var remote = _repo.Remote;
+            if (remote.Workspace != _repo || !remote.CanSync || ids.Length == 0)
+                return;
+            IsLoading = true;
+            var success = await remote.WriteAsync(new() { Action = "lfs-unlock", Target = _remote, LfsLockIds = ids, Force = force });
+            var error = success ? null : remote.Error;
+            // A batch may have released some locks before an upstream error.
+            await LoadRemoteAsync();
+            if (!string.IsNullOrEmpty(error))
+                Error = error;
+        }
+
         public async Task UnlockAsync(Models.LFSLock lfsLock, bool force)
         {
-            if (_isLoading)
+            if (_isLoading || lfsLock == null)
                 return;
+            if (IsRemote)
+            {
+                await UnlockRemoteAsync([lfsLock.ID], force);
+                return;
+            }
 
             IsLoading = true;
 
@@ -74,7 +132,14 @@ namespace SourceGit.ViewModels
 
         public async Task UnlockAllMyLocksAsync()
         {
-            if (_isLoading || string.IsNullOrEmpty(_userName))
+            if (_isLoading)
+                return;
+            if (IsRemote)
+            {
+                await UnlockRemoteAsync([.. _myLockIds], false);
+                return;
+            }
+            if (string.IsNullOrEmpty(_userName))
                 return;
 
             var locks = new List<string>();
@@ -113,7 +178,7 @@ namespace SourceGit.ViewModels
             {
                 foreach (var lfsLock in _cachedLocks)
                 {
-                    if (lfsLock.Owner.Name.Equals(_userName, StringComparison.Ordinal))
+                    if (IsRemote ? _myLockIds.Contains(lfsLock.ID) : lfsLock.Owner.Name.Equals(_userName, StringComparison.Ordinal))
                         visible.Add(lfsLock);
                 }
             }
@@ -121,8 +186,10 @@ namespace SourceGit.ViewModels
             VisibleLocks = visible;
         }
 
-        private Repository _repo;
-        private string _remote;
+        private string _error;
+        private HashSet<string> _myLockIds = [];
+        private readonly Repository _repo;
+        private readonly string _remote;
         private bool _isLoading = true;
         private List<Models.LFSLock> _cachedLocks = [];
         private List<Models.LFSLock> _visibleLocks = [];

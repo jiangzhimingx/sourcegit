@@ -23,6 +23,13 @@ namespace SourceGit.ViewModels
             private set => SetProperty(ref _content, value);
         }
 
+        public BinaryFileViewer(string file, byte[] data)
+        {
+            _file = file;
+            _content = new Models.BinaryFile(data);
+            _isLoading = false;
+        }
+
         public BinaryFileViewer(string repo, string file, string revision)
         {
             _repo = repo;
@@ -32,6 +39,8 @@ namespace SourceGit.ViewModels
 
         public async Task LoadAsync()
         {
+            if (!IsLoading)
+                return;
             if (_revision != null)
             {
                 string saveTo = Path.GetTempFileName();
